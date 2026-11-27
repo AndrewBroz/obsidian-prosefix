@@ -22,8 +22,10 @@ describe("suggestionText", () => {
 		expect(suggestionText(question({ suggestion: "licence", confidence: 0.5 }))).toBe("Suggested: licence (50% sure)");
 	});
 
-	it("words KEEP plainly", () => {
-		expect(suggestionText(question({ suggestion: "KEEP", reason: "already correct", confidence: 0.8 })))
+	it("words KEEP plainly, with its reason", () => {
+		expect(suggestionText(question({ suggestion: "KEEP", reason: "noun sense", confidence: null })))
+			.toBe("Suggested: keep it as it is (noun sense)");
+		expect(suggestionText(question({ suggestion: "KEEP", reason: "", confidence: null })))
 			.toBe("Suggested: keep it as it is");
 	});
 

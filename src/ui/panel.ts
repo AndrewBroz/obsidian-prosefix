@@ -7,6 +7,7 @@ import { PLAIN_MESSAGES } from "../prosefix/cli";
 import type { Choice, ReviewItem } from "../prosefix/contract";
 import { appliedCount, openQuestions, type NoteState, type Run } from "../runs/model";
 import { count, KEEP, MAX_KEYED, noteLabel, renderCard, scopeLabel } from "./card";
+import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
 import { EditChoiceModal, FolderSuggestModal, UndoConflictModal } from "./modals";
@@ -20,7 +21,7 @@ export const LAZY_LABEL = "Accept without reviewing (may contain errors)";
 /** Run failures that mean setup is no longer complete, so the panel shows the guided setup again. */
 const SETUP_FAILURES = new Set([PLAIN_MESSAGES["not-found"], PLAIN_MESSAGES["bad-location"], PLAIN_MESSAGES["too-old"]]);
 
-/** How long an answered card fades before it leaves. Matches the 120 ms transition in styles.css. */
+/** How long an answered card fades before the panel redraws without it. Matches the 120 ms transition in styles.css. */
 const LEAVE_MS = 120;
 
 /** Note statuses that get a line under the note's name. */
@@ -52,8 +53,10 @@ export class ProsefixView extends ItemView {
 	/** The keyboard's card, and its place, for when that card goes. */
 	private current: string | null = null;
 	private currentIndex = 0;
-	/** Answered cards still fading out. */
+	/** Answered cards still fading out, and when the last fade ends. Redraws wait for it. */
 	private leaving = new Set<string>();
+	private fadeUntil = 0;
+	private fadeTimer: number | null = null;
 	/** Whether each fold the user touched is open, by id, so a re-render keeps it. */
 	private folds = new Map<string, boolean>();
 	/** Failed runs already looked at, so one failure brings setup back only once. */
@@ -89,6 +92,7 @@ export class ProsefixView extends ItemView {
 		this.wizard?.destroy();
 		this.wizard = null;
 		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
+		if (this.fadeTimer !== null) window.clearTimeout(this.fadeTimer);
 		return Promise.resolve();
 	}
 
@@ -111,12 +115,20 @@ export class ProsefixView extends ItemView {
 		this.render();
 	}
 
-	/** Changes come in bursts, one per note, so they are drawn once per frame. */
+	/** Changes come in bursts, one per note, so they are drawn once per frame, after any card has faded out. */
 	private schedule(): void {
-		if (this.frame !== null) return;
+		if (this.frame !== null || this.fadeTimer !== null) return;
 		this.frame = window.requestAnimationFrame(() => {
 			this.frame = null;
 			if (!this.showingRuns) return;
+			const wait = this.fadeUntil - performance.now();
+			if (wait > 0) {
+				this.fadeTimer = window.setTimeout(() => {
+					this.fadeTimer = null;
+					this.schedule();
+				}, wait);
+				return;
+			}
 			const failed = this.plugin.controller.runs.filter((r) => r.state === "failed" && !this.seenFailures.has(r.id));
 			for (const run of failed) this.seenFailures.add(run.id);
 			if (failed.some((r) => r.error && SETUP_FAILURES.has(r.error.message))) this.showSetup();
@@ -135,6 +147,7 @@ export class ProsefixView extends ItemView {
 		const hadFocus = el.contains(activeDocument.activeElement);
 		el.empty();
 		this.cards.clear();
+		this.leaving.clear();
 		const root = el.createDiv({ cls: "prosefix-runs" });
 		const [newest, ...older] = this.plugin.controller.runs;
 		if (!newest) {
@@ -230,8 +243,12 @@ export class ProsefixView extends ItemView {
 			el.createDiv({ cls: "prosefix-faint", text: `Cancelled${after}.` });
 		}
 		const applied = appliedCount(run);
-		if (applied > 0) el.createDiv({ cls: "prosefix-applied", text: `✓ ${count(applied, "change", "changes")} applied` });
-		else if (run.state === "done") el.createDiv({ cls: "prosefix-applied", text: "✓ No changes needed" });
+		const summary = applied > 0 ? `${count(applied, "change", "changes")} applied` : run.state === "done" ? "No changes needed" : "";
+		if (summary) {
+			const line = el.createDiv({ cls: "prosefix-applied" });
+			line.createSpan({ cls: "prosefix-check", text: "✓ " });
+			line.appendText(summary);
+		}
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
 		if (applied > 0) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
@@ -264,13 +281,17 @@ export class ProsefixView extends ItemView {
 					.addEventListener("click", () => void this.undoNote(run, note.path));
 			}
 		}
-		const statusCls = NOTE_STATUS[note.status];
-		if (statusCls && note.reason) group.createDiv({ cls: `prosefix-note-status ${statusCls}`, text: note.reason });
+		if (note.status === "skipped" || note.status === "error" || note.status === "conflict") {
+			const { message, details } = plainReason(note.status, note.reason);
+			const line = group.createDiv({ cls: `prosefix-note-status ${NOTE_STATUS[note.status] ?? ""}` });
+			line.createDiv({ text: message });
+			if (details) renderDetails(line, details);
+		}
 
 		for (const item of note.questions) {
 			const id = cardId(run, note, item);
 			this.cards.set(id, { run, note, item });
-			renderCard(group, note, item, { id, leaving: this.leaving.has(id) }, {
+			renderCard(group, note, item, { id }, {
 				pick: (choice) => this.answer(id, choice),
 				edit: () => this.edit(id),
 				open: () => {
@@ -307,7 +328,9 @@ export class ProsefixView extends ItemView {
 		if (!suggested) {
 			button.disabled = true;
 			if (run.state !== "running") {
-				foot.createDiv({ cls: "prosefix-faint", text: "No suggestions: this run didn't use a language model." });
+				const why = foot.createDiv({ cls: "prosefix-faint", text: "No suggestions: this run didn't use a language model." });
+				why.id = `prosefix-no-model-${run.id}`;
+				button.setAttr("aria-describedby", why.id);
 			}
 		} else {
 			button.addEventListener("click", () => {
@@ -345,7 +368,8 @@ export class ProsefixView extends ItemView {
 	}
 
 	private onKey(event: KeyboardEvent): void {
-		if (!this.showingRuns || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+		// Shift is allowed: Czech and French layouts need it for digits.
+		if (!this.showingRuns || event.ctrlKey || event.metaKey || event.altKey) return;
 		const target = event.target as HTMLElement;
 		if (target.isContentEditable || target.closest("input, textarea, select")) return;
 		const cards = this.reachableCards();
@@ -353,13 +377,15 @@ export class ProsefixView extends ItemView {
 		const id = cards[index]?.dataset.card;
 		const ref = id === undefined ? undefined : this.cards.get(id);
 		const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+		// The digit row by position, whatever the layout puts on it.
+		const digit = /^[1-9]$/.test(key) ? Number(key) : /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
 		if (key === "j" || key === "ArrowDown" || key === "ArrowUp") {
 			const step = key === "ArrowUp" ? -1 : 1;
 			const next = index < 0 ? 0 : Math.max(0, Math.min(cards.length - 1, index + step));
 			this.setCurrent(cards[next]?.dataset.card ?? null, true);
-		} else if (/^[1-9]$/.test(key)) {
-			const option = ref?.item.options?.[Number(key) - 1];
-			if (id === undefined || option === undefined || Number(key) > MAX_KEYED) return;
+		} else if (digit > 0) {
+			const option = ref?.item.options?.[digit - 1];
+			if (id === undefined || option === undefined || digit > MAX_KEYED) return;
 			this.answer(id, option);
 		} else if (key === "k" && id !== undefined) {
 			this.answer(id, KEEP);
@@ -371,7 +397,7 @@ export class ProsefixView extends ItemView {
 		event.preventDefault();
 	}
 
-	/** Fades the card out, moves the keyboard to the next card, then sends the answer. */
+	/** Sends the answer, moves the keyboard to the next card and fades the answered one out. */
 	private answer(id: string, choice: Choice): void {
 		const ref = this.cards.get(id);
 		if (!ref?.item.key || this.leaving.has(id)) return;
@@ -381,12 +407,8 @@ export class ProsefixView extends ItemView {
 		this.leaving.add(id);
 		cards[index]?.addClass("is-leaving");
 		this.setCurrent(next?.dataset.card ?? null, true);
-		const send = (): void => {
-			this.leaving.delete(id);
-			this.plugin.controller.answer(ref.run.id, { note: ref.note.path, key: ref.item.key ?? "", choice });
-		};
-		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) send();
-		else window.setTimeout(send, LEAVE_MS);
+		if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) this.fadeUntil = performance.now() + LEAVE_MS;
+		this.plugin.controller.answer(ref.run.id, { note: ref.note.path, key: ref.item.key ?? "", choice });
 	}
 
 	private edit(id: string): void {

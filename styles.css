@@ -305,6 +305,10 @@ button.prosefix-quiet:hover {
 	font-size: var(--font-ui-small);
 }
 
+.prosefix-check {
+	color: var(--color-green);
+}
+
 /* Review all and Undo run. The first button's text lines up with the text above it. */
 .prosefix-run-actions {
 	display: flex;
@@ -419,7 +423,11 @@ button.prosefix-quiet:hover {
 }
 
 .prosefix-card.is-busy .prosefix-excerpt,
-.prosefix-card.is-busy .prosefix-answers {
+.prosefix-card.is-busy .prosefix-answers button.prosefix-quiet {
+	padding: var(--size-2-1) var(--size-2-2);
+}
+
+.prosefix-answers {
 	opacity: 0.6;
 }
 
@@ -451,16 +459,23 @@ button.prosefix-quiet:hover {
 	font-size: var(--font-ui-small);
 }
 
+/* Options, Keep and Edit… share one wrapping row. Tight padding keeps two short options and both quiet buttons on
+   one line in a 300px sidebar. */
+.prosefix-answers button.prosefix-quiet {
+	padding: var(--size-2-1) var(--size-2-2);
+}
+
 .prosefix-answers {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--size-2-3);
+	gap: var(--size-2-2);
 	margin-top: var(--size-2-1);
 }
 
 button.prosefix-option {
 	gap: var(--size-2-3);
+	padding: var(--size-2-2) var(--size-4-2);
 	border-radius: var(--radius-s);
 	font-size: var(--font-ui-small);
 }
@@ -470,10 +485,15 @@ button.prosefix-quiet.mod-suggested {
 	box-shadow: 0 0 0 1px var(--interactive-accent);
 }
 
-/* Keep and Edit… wrap as a pair. */
-.prosefix-answers-quiet {
-	display: flex;
-	gap: var(--size-2-1);
+/* The rules above replace Obsidian's focus ring, so it is put back, around the accent outline when there is one. */
+button.prosefix-option:focus-visible,
+button.prosefix-quiet:focus-visible {
+	box-shadow: 0 0 0 3px var(--background-modifier-border-focus);
+}
+
+button.prosefix-option.mod-suggested:focus-visible,
+button.prosefix-quiet.mod-suggested:focus-visible {
+	box-shadow: 0 0 0 1px var(--interactive-accent), 0 0 0 3px var(--background-modifier-border-focus);
 }
 
 .prosefix-key {

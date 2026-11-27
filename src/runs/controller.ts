@@ -19,15 +19,17 @@ export interface Answer {
 const KEEP_RUNS = 10;
 /** Answers to one note within 500 ms of each other go in one batch. The design's choice: it hides the re-run time. */
 const BATCH_MS = 500;
-const CONFLICT = "Changed during the run. Run again.";
-const MISSING = "The note was moved or deleted during the run.";
-const RESTORED = "Restored.";
+/** The plugin's own reasons for a note's status. They are plain words already. */
+export const CONFLICT = "Changed during the run. Run again.";
+export const MISSING = "The note was moved or deleted during the run.";
+export const RESTORED = "Restored.";
+export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
 
 
 function plainError(e: unknown): { message: string; details: string } {
 	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details };
 	const details = e instanceof Error ? (e.stack ?? e.message) : String(e);
-	return { message: "Applying prosefix's results failed. Run again.", details };
+	return { message: APPLY_FAILED, details };
 }
 
 /** Answers waiting to be sent for one note. Each keeps its question, to put back if sending fails. */

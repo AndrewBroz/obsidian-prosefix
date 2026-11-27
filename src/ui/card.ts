@@ -42,25 +42,27 @@ export function scopeLabel(run: Run, vaultName: string): string {
 	return `${run.scope === "/" ? vaultName : run.scope}/, ${count(run.total, "note", "notes")}`;
 }
 
-/** "Suggested: licence (noun sense, 62% sure)", or null without a suggestion. */
+/**
+ * "Suggested: licence (noun sense, 62% sure)", "Suggested: keep it as it is (already correct)", or null without a
+ * suggestion. The parentheses are left out when there is neither a reason nor a confidence.
+ */
 export function suggestionText(item: ReviewItem): string | null {
 	if (item.suggestion == null) return null;
-	if (item.suggestion === KEEP) return "Suggested: keep it as it is";
-	const why = [item.reason, item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
+	const what = item.suggestion === KEEP ? "keep it as it is" : item.suggestion;
+	const why = [item.reason?.trim(), item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
 		.filter(Boolean)
 		.join(", ");
-	return why ? `Suggested: ${item.suggestion} (${why})` : `Suggested: ${item.suggestion}`;
+	return why ? `Suggested: ${what} (${why})` : `Suggested: ${what}`;
 }
 
 export function renderCard(
 	parent: HTMLElement,
 	note: NoteState,
 	item: ReviewItem,
-	state: { id: string; leaving: boolean },
+	state: { id: string },
 	actions: CardActions,
 ): HTMLElement {
 	const card = parent.createDiv({ cls: "prosefix-card", attr: { "data-card": state.id } });
-	card.toggleClass("is-leaving", state.leaving);
 	card.toggleClass("is-busy", note.busy);
 	card.addEventListener("click", (event) => {
 		if (!(event.target as Element).closest("button")) actions.open();
@@ -84,28 +86,27 @@ export function renderCard(
 	const suggestion = suggestionText(item);
 	if (suggestion) card.createDiv({ cls: "prosefix-card-suggestion", text: suggestion });
 
+	// One wrapping row: options, then Keep and Edit…. Each accessible name ends with its key.
 	const answers = card.createDiv({ cls: "prosefix-answers" });
 	(item.options ?? []).forEach((option, i) => {
 		const suggested = option === item.suggestion;
-		// Obsidian shows an aria-label as a tooltip, so only the suggested option has one.
-		const button = answers.createEl("button", { cls: "prosefix-option" });
-		if (suggested) {
-			button.addClass("mod-suggested");
-			button.setAttr("aria-label", `${option}, suggested`);
-		}
-		if (i < MAX_KEYED) button.createSpan({ cls: "prosefix-key", text: String(i + 1) });
+		const key = i < MAX_KEYED ? ` (${i + 1})` : "";
+		const button = answers.createEl("button", {
+			cls: suggested ? "prosefix-option mod-suggested" : "prosefix-option",
+			attr: { "aria-label": `${option}${suggested ? ", suggested" : ""}${key}` },
+		});
+		if (key) button.createSpan({ cls: "prosefix-key", text: String(i + 1) });
 		button.createSpan({ text: option });
 		button.addEventListener("click", () => actions.pick(option));
 	});
-	const quiet = answers.createDiv({ cls: "prosefix-answers-quiet" });
-	const keep = quiet.createEl("button", {
-		cls: "prosefix-quiet",
+	const keepSuggested = item.suggestion === KEEP;
+	const keep = answers.createEl("button", {
+		cls: keepSuggested ? "prosefix-quiet mod-suggested" : "prosefix-quiet",
 		text: "Keep",
-		attr: { "aria-label": item.suggestion === KEEP ? "Keep it as it is, suggested (K)" : "Keep it as it is (K)" },
+		attr: { "aria-label": `Keep it as it is${keepSuggested ? ", suggested" : ""} (K)` },
 	});
-	keep.toggleClass("mod-suggested", item.suggestion === KEEP);
 	keep.addEventListener("click", () => actions.pick(KEEP));
-	const edit = quiet.createEl("button", { cls: "prosefix-quiet", text: "Edit…", attr: { "aria-label": "Write it your way (E)" } });
-	edit.addEventListener("click", () => actions.edit());
+	answers.createEl("button", { cls: "prosefix-quiet", text: "Edit…", attr: { "aria-label": "Write it your way (E)" } })
+		.addEventListener("click", () => actions.edit());
 	return card;
 }
