@@ -423,11 +423,7 @@ button.prosefix-quiet:hover {
 }
 
 .prosefix-card.is-busy .prosefix-excerpt,
-.prosefix-card.is-busy .prosefix-answers button.prosefix-quiet {
-	padding: var(--size-2-1) var(--size-2-2);
-}
-
-.prosefix-answers {
+.prosefix-card.is-busy .prosefix-answers {
 	opacity: 0.6;
 }
 
@@ -461,16 +457,16 @@ button.prosefix-quiet:hover {
 
 /* Options, Keep and Edit… share one wrapping row. Tight padding keeps two short options and both quiet buttons on
    one line in a 300px sidebar. */
-.prosefix-answers button.prosefix-quiet {
-	padding: var(--size-2-1) var(--size-2-2);
-}
-
 .prosefix-answers {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-2-2);
 	margin-top: var(--size-2-1);
+}
+
+.prosefix-answers button.prosefix-quiet {
+	padding: var(--size-2-1) var(--size-2-2);
 }
 
 button.prosefix-option {
