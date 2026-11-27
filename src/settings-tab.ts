@@ -7,7 +7,9 @@ import {
 import type ProsefixPlugin from "./main";
 import { providerFor } from "./prosefix/providers";
 import { upgradeCommand, type SetupCheck } from "./setup-steps";
-import { readControl, validateControl, writeControl, type ControlKey } from "./settings";
+import {
+	ENGLISH_LABELS, MODEL_LABELS, readControl, STYLE_LABELS, validateControl, writeControl, type ControlKey,
+} from "./settings";
 import { ModelModal } from "./ui/model-setup";
 import { checkSetup, renderStatus } from "./ui/setup";
 
@@ -31,18 +33,12 @@ const defaults: Section = () => ({
 	type: "group",
 	heading: "Defaults",
 	items: [
-		control("english", "English", "Which spelling to use.", {
-			type: "dropdown", options: { detect: "Match the note", us: "US", uk: "UK" },
-		}),
+		control("english", "English", "Which spelling to use.", { type: "dropdown", options: ENGLISH_LABELS }),
 		control("style", "Style guide", "The rules for punctuation and capitalization.", {
-			type: "dropdown",
-			options: {
-				"": "Use the project's setting", ap: "AP", apa: "APA", oxford: "Oxford", guardian: "Guardian", none: "None",
-			},
+			type: "dropdown", options: STYLE_LABELS,
 		}),
 		control("model", "Language model", "Whether prosefix may ask a language model about hard cases.", {
-			type: "dropdown",
-			options: { auto: "Use it", cached: "Only answers it gave before", none: "Don't use it" },
+			type: "dropdown", options: MODEL_LABELS,
 		}),
 		control("showRunDialog", "Ask before each run", "Show the options before prosefix runs.", { type: "toggle" }),
 	],

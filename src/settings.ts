@@ -56,9 +56,18 @@ export function saveLocal(storage: LocalStorage, local: LocalSettings): void {
 	storage.saveLocalStorage(LOCAL_KEYS.extraEnv, local.extraEnv);
 }
 
-const ENGLISH: readonly string[] = ["detect", "us", "uk"] satisfies English[];
-const STYLES: readonly string[] = ["", "ap", "apa", "oxford", "guardian", "none"] satisfies StyleGuide[];
-const MODELS: readonly string[] = ["auto", "cached", "none"] satisfies ModelUse[];
+/** The words the settings tab and the run dialog show for each choice. */
+export const ENGLISH_LABELS: Record<English, string> = { detect: "Match the note", us: "US", uk: "UK" };
+export const STYLE_LABELS: Record<StyleGuide, string> = {
+	"": "Use the project's setting", ap: "AP", apa: "APA", oxford: "Oxford", guardian: "Guardian", none: "None",
+};
+export const MODEL_LABELS: Record<ModelUse, string> = {
+	auto: "Use it", cached: "Only answers it gave before", none: "Don't use it",
+};
+
+const ENGLISH: readonly string[] = Object.keys(ENGLISH_LABELS);
+const STYLES: readonly string[] = Object.keys(STYLE_LABELS);
+const MODELS: readonly string[] = Object.keys(MODEL_LABELS);
 
 function positive(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value) && value > 0;

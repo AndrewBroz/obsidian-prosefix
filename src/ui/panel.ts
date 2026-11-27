@@ -10,7 +10,7 @@ import { count, KEEP, MAX_KEYED, noteLabel, renderCard, scopeLabel } from "./car
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
-import { EditChoiceModal, FolderSuggestModal, UndoConflictModal } from "./modals";
+import { EditChoiceModal, UndoConflictModal } from "./modals";
 import { ReviewAllModal } from "./review-all";
 import { SetupWizard } from "./setup";
 
@@ -173,16 +173,11 @@ export class ProsefixView extends ItemView {
 	private renderFixButtons(root: HTMLElement): void {
 		const bar = root.createDiv({ cls: "prosefix-topbar" });
 		bar.createEl("button", { text: "Fix current note" }).addEventListener("click", () => {
-			const file = this.app.workspace.getActiveFile();
-			if (file?.extension !== "md") {
-				new Notice("Open a note first, then fix it.");
-				return;
-			}
-			void this.plugin.fix({ path: file.path, isFolder: false });
+			const file = this.plugin.currentNote();
+			if (file) void this.plugin.fix({ path: file.path, isFolder: false });
+			else new Notice("Open a note first, then fix it.");
 		});
-		bar.createEl("button", { text: "Fix a folder…" }).addEventListener("click", () => {
-			new FolderSuggestModal(this.app, (folder) => void this.plugin.fix({ path: folder.path, isFolder: true })).open();
-		});
+		bar.createEl("button", { text: "Fix a folder…" }).addEventListener("click", () => this.plugin.chooseFolder());
 	}
 
 	/** A fold that remembers being opened or closed. */
@@ -333,10 +328,7 @@ export class ProsefixView extends ItemView {
 				button.setAttr("aria-describedby", why.id);
 			}
 		} else {
-			button.addEventListener("click", () => {
-				const { withoutSuggestion: n } = this.plugin.controller.acceptSuggestions(run.id);
-				if (n > 0) new Notice(`${count(n, "question", "questions")} had no suggestion and ${n === 1 ? "is" : "are"} still open.`);
-			});
+			button.addEventListener("click", () => this.plugin.acceptWithoutReview(run));
 		}
 		foot.createDiv({ cls: "prosefix-hint", text: "Keys: 1–9 choose, K keep, E edit, J or ↓ next, ↑ previous." });
 	}

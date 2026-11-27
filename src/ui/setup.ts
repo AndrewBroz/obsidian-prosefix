@@ -30,10 +30,12 @@ export async function checkSetup(plugin: ProsefixPlugin): Promise<SetupCheck> {
 		modelSkipped: plugin.settings.modelSkipped, error: null,
 	};
 	try {
-		const pf = await plugin.prosefix();
+		// findProsefix remembers the version, so a poll doesn't start prosefix for it again.
+		const { prosefix: pf, version, versionError } = await plugin.findProsefix();
 		check.prosefix = true;
 		check.prosefixPath = pf.exe;
-		check.version = await pf.version();
+		if (version === null) throw versionError;
+		check.version = version;
 		if (!versionAtLeast(check.version, MIN_VERSION)) {
 			check.error = new ProsefixError("too-old", `prosefix ${check.version} is older than this plugin needs.`);
 			return check;
