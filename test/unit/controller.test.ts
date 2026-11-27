@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DataAdapter } from "obsidian";
 import { describe, expect, it } from "vitest";
 import type { RunOptions } from "../../src/prosefix/args";
-import { Prosefix, ProsefixError } from "../../src/prosefix/cli";
+import { PLAIN_MESSAGES, Prosefix, ProsefixError } from "../../src/prosefix/cli";
 import type { Decision, ReviewItem } from "../../src/prosefix/contract";
 import { RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
@@ -82,23 +82,34 @@ class MemoryIO implements NoteIO {
 	}
 }
 
+/** A store that keeps a copy of each run it saves. */
+class CountingStore extends RunStore {
+	saved: Run[] = [];
+	override saveRun(run: Run): Promise<void> {
+		this.saved.push(JSON.parse(JSON.stringify(run)) as Run);
+		return super.saveRun(run);
+	}
+}
+
 interface Setup {
 	io: MemoryIO;
-	store: RunStore;
+	store: CountingStore;
 	ctl: RunController;
 	state: string;
 }
 
-function setup(o: { io?: MemoryIO; env?: Record<string, string>; prosefix?: () => Promise<Prosefix> } = {}): Setup {
+function setup(
+	o: { io?: MemoryIO; env?: Record<string, string>; prosefix?: () => Promise<Prosefix>; saveMs?: number } = {},
+): Setup {
 	const io = o.io ?? new MemoryIO(tempDir());
 	for (const name of NAMES) io.set(`Drafts/${name}.md`, fixture(name).original ?? "Some text.\n");
 	const adapter = new MemoryAdapter();
 	adapter.dirs.add(".obsidian/plugins/prosefix");
-	const store = new RunStore(adapter as unknown as DataAdapter, ".obsidian/plugins/prosefix/runs");
+	const store = new CountingStore(adapter as unknown as DataAdapter, ".obsidian/plugins/prosefix/runs");
 	const state = tempDir();
 	const pf = new Prosefix(FAKE, { ...process.env, FAKE_PROSEFIX_STATE: state, ...o.env });
 	const prosefix = o.prosefix ?? (() => Promise.resolve(pf));
-	return { io, store, state, ctl: new RunController({ io, store, prosefix, batchMs: 20 }) };
+	return { io, store, state, ctl: new RunController({ io, store, prosefix, batchMs: 20, saveMs: o.saveMs }) };
 }
 
 function note(run: Run, path: string): Run["notes"][number] {
@@ -123,6 +134,10 @@ function calls(state: string): Array<{ argv: string[]; stdin: string }> {
 function decided(state: string): Decision[] {
 	return calls(state).filter((c) => c.argv.includes("--decide"))
 		.flatMap((c) => (JSON.parse(c.stdin) as { decisions: Decision[] }).decisions);
+}
+
+function wait(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function script(body: string): string {
@@ -240,7 +255,8 @@ describe("RunController", () => {
 		current = broken;
 		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
 		await ctl.flush();
-		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: "prosefix stopped with an error.", pendingKeys: [] });
+		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: PLAIN_MESSAGES.failed, pendingKeys: [] });
+		expect(note(run, ESSAY).details).toContain("Exit code: 2");
 		expect(note(run, ESSAY).questions.map((q) => q.key)).toContain(licence.key);
 		expect(io.notes.get(ESSAY)).toBe(fixture("essay").output);
 
@@ -248,6 +264,7 @@ describe("RunController", () => {
 		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
 		await ctl.flush();
 		expect(note(run, ESSAY)).toMatchObject({ status: "changed", reason: "" });
+		expect(note(run, ESSAY).details).toBeUndefined();
 		expect(io.notes.get(ESSAY)).toContain("needed a license for");
 	});
 
@@ -272,7 +289,7 @@ describe("RunController", () => {
 		ctl.acceptSuggestions(run.id);
 		await ctl.flush();
 		const sent = decided(state).find((d) => d.path === io.fullPath(ESSAY));
-		expect(sent).toMatchObject({ choice: "licence", word: "licence", options: ["licence", "license"] });
+		expect(sent).toMatchObject({ choice: "license", word: "licence", options: ["licence", "license"] });
 		for (const d of decided(state)) {
 			expect(typeof d.word).toBe("string");
 			expect(Array.isArray(d.options)).toBe(true);
@@ -286,7 +303,7 @@ describe("RunController", () => {
 		expect(ctl.acceptSuggestions(run.id)).toEqual({ sent: withSuggestion, withoutSuggestion: 1 });
 		await ctl.flush();
 		expect(openQuestions(run).map((q) => q.item.message)).toEqual(["practice or practise?"]);
-		expect(io.notes.get(ESSAY)).toContain("needed a licence for");
+		expect(io.notes.get(ESSAY)).toContain("needed a license for");
 		expect(io.notes.get(NOTES)).toBe(fixture("notes").output);
 	});
 
@@ -449,11 +466,99 @@ describe("RunController", () => {
 		const { ctl } = setup({ prosefix: () => Promise.resolve(new Prosefix(exe, process.env)) });
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		expect(run.state).toBe("failed");
-		expect(run.error?.message).toBe("prosefix stopped with an error.");
+		expect(run.error).toMatchObject({ message: PLAIN_MESSAGES.failed, kind: "failed" });
 		expect(run.error?.details).toContain("ValueError: boom");
 
 		const missing = setup({ prosefix: () => Promise.reject(new ProsefixError("not-found", "prosefix was not found.")) });
 		const run2 = await missing.ctl.start({ path: ESSAY, isFolder: false }, opts);
-		expect(run2.error?.message).toBe("prosefix isn't installed, or the plugin can't find it.");
+		expect(run2.error).toMatchObject({ message: "prosefix isn't installed, or the plugin can't find it.", kind: "not-found" });
+	});
+	it("saves the run at once after each write, and once at the end", async () => {
+		const { store, ctl } = setup({ saveMs: 60_000 });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		// essay and notes are written; broken and off only wait for the next save.
+		expect(store.saved.map((r) => r.notes.filter((n) => n.written !== null).map((n) => n.path))).toEqual([
+			[ESSAY], [ESSAY, NOTES], [ESSAY, NOTES],
+		]);
+		expect(store.saved.at(-1)).toMatchObject({ state: "done", done: 4 });
+		expect(run.state).toBe("done");
+	});
+
+	it("coalesces saves of notes it didn't write", async () => {
+		class ConflictingIO extends MemoryIO {
+			override write(): ReturnType<MemoryIO["write"]> {
+				return Promise.resolve("conflict");
+			}
+		}
+		const { store, ctl } = setup({ io: new ConflictingIO(tempDir()), saveMs: 60_000 });
+		await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		expect(store.saved).toHaveLength(1);
+	});
+
+	it("saves a change without a write within saveMs", async () => {
+		const { store, ctl } = setup({ saveMs: 20 });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const before = store.saved.length;
+		ctl.dismissNote(run.id, ESSAY, 0);
+		expect(store.saved).toHaveLength(before);
+		await wait(100);
+		expect(store.saved).toHaveLength(before + 1);
+		expect(store.saved.at(-1)?.notes.find((n) => n.path === ESSAY)?.dismissed).toEqual([0]);
+	});
+
+	it("destroy saves what is waiting", async () => {
+		const { store, ctl } = setup({ saveMs: 60_000 });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const before = store.saved.length;
+		ctl.dismissNote(run.id, ESSAY, 0);
+		ctl.destroy();
+		await wait(0);
+		expect(store.saved).toHaveLength(before + 1);
+	});
+
+	it("keeps a note's text only while it has questions", async () => {
+		const { store, ctl } = setup({ saveMs: 20 });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		expect(note(run, ESSAY).text).toBe(fixture("essay").output);
+		expect(note(run, NOTES).text).toBe(fixture("notes").output);
+		expect(note(run, "Drafts/broken.md").text).toBe("");
+		expect(note(run, "Drafts/off.md").text).toBe("");
+
+		const licence = question(run, NOTES, "licence");
+		ctl.answer(run.id, { note: NOTES, key: licence.key ?? "", choice: "KEEP" });
+		await ctl.flush();
+		expect(note(run, NOTES)).toMatchObject({ questions: [], text: "" });
+		await wait(100);
+		const saved = (await store.loadRuns())[0];
+		expect(saved?.notes.find((n) => n.path === NOTES)?.text).toBe("");
+		// The undo record doesn't need the text.
+		expect(await ctl.undoNote(run.id, NOTES)).toBe("restored");
+	});
+
+	it("keeps the text for an answer waiting behind a re-run", async () => {
+		const good = new Prosefix(FAKE, { ...process.env, FAKE_PROSEFIX_STATE: tempDir() });
+		const broken = new Prosefix(script("exit 2"), process.env);
+		// The run and the first re-run get a working prosefix; the second re-run fails and puts its question back.
+		let calls = 0;
+		const { ctl } = setup({ prosefix: () => Promise.resolve(++calls <= 2 ? good : broken) });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		const practise = question(run, ESSAY, "practise");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		const first = ctl.flush();
+		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: "practice" });
+		await first;
+		await ctl.flush();
+		const back = note(run, ESSAY).questions;
+		expect(back.map((q) => q.key)).toEqual([practise.key]);
+		expect(note(run, ESSAY).text.slice(back[0]?.start, back[0]?.end)).toBe("practise");
+	});
+
+	it("loading keeps a run that started before it", async () => {
+		const { ctl } = setup();
+		const loading = ctl.load();
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		await loading;
+		expect(ctl.runs.filter((r) => r.id === run.id)).toEqual([run]);
 	});
 });

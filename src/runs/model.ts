@@ -1,5 +1,6 @@
 // The data a run keeps. It is saved as JSON, so it holds only plain values.
 import type { RunOptions } from "../prosefix/args";
+import type { ProsefixErrorKind } from "../prosefix/cli";
 import type { Change, ReviewItem, Skipped } from "../prosefix/contract";
 
 export type NoteStatus = "changed" | "unchanged" | "skipped" | "error" | "conflict";
@@ -9,12 +10,14 @@ export interface NoteState {
 	path: string;
 	status: NoteStatus;
 	reason: string;
+	/** What went wrong in a failed re-run, for "Show details" under its reason. */
+	details?: string;
 	changes: Change[];
 	questions: ReviewItem[];
 	notes: ReviewItem[];
 	/** Indexes into `notes`. */
 	dismissed: number[];
-	/** The note as last written or read. */
+	/** The note as last written or read, while it has questions; empty otherwise. Questions' offsets point into it. */
 	text: string;
 	/** The sha256 of what the plugin last wrote. */
 	written: string | null;
@@ -40,7 +43,8 @@ export interface Run {
 	notes: NoteState[];
 	skipped: Skipped[];
 	hasModel: boolean;
-	error: { message: string; details: string } | null;
+	/** `kind` is the ProsefixError's, so the panel can tell a setup failure. Runs saved before it have none. */
+	error: { message: string; details: string; kind?: ProsefixErrorKind } | null;
 }
 
 export function appliedCount(run: Run): number {
@@ -49,4 +53,9 @@ export function appliedCount(run: Run): number {
 
 export function openQuestions(run: Run): Array<{ note: NoteState; item: ReviewItem }> {
 	return run.notes.flatMap((note) => note.questions.map((item) => ({ note, item })));
+}
+
+/** The run "Accept without reviewing" acts on: the newest with an open question that has a suggestion. */
+export function lazyTarget(runs: Run[]): Run | undefined {
+	return runs.find((run) => openQuestions(run).some(({ item }) => item.suggestion != null));
 }

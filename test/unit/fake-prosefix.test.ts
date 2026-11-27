@@ -89,7 +89,7 @@ describe("fake prosefix", () => {
 			expect(q.options).toContain(essay?.output?.slice(q.start, q.end));
 		}
 		const first = essay?.review?.filter(isQuestion)[0];
-		expect(first?.suggestion).toBe("licence");
+		expect(first?.suggestion).toBe("license");
 		expect(essay?.review?.filter(isQuestion)[1]?.suggestion).toBeNull();
 		expect(essay?.input_sha256).toMatch(/^[0-9a-f]{64}$/);
 	});

@@ -6,7 +6,10 @@ import type { DataAdapter } from "obsidian";
 import { sha256 } from "../text";
 import type { Run } from "./model";
 
-/** An id that sorts by time. The base-36 timestamp is padded to a fixed width, and the suffix tells equal times apart. */
+/**
+ * An id that sorts by time, as text. The base-36 timestamp is 8 characters until about 2059; padding it to 9 keeps
+ * the order past then. The 4 random base-36 characters (1.7 million values) tell runs in the same millisecond apart.
+ */
 export function newRunId(now = Date.now()): string {
 	const suffix = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
 	return `${now.toString(36).padStart(9, "0")}-${suffix}`;

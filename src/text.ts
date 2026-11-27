@@ -56,6 +56,8 @@ function head(s: string, n: number): string {
 /**
  * The sentence around a span, split into the text before it, the span and the text after it.
  * Sentences end at `.`, `!`, `?` or a newline. Context longer than `max` characters in all is cut with `…`.
+ * The default of 160 is about four lines of a card in a 300px sidebar: most sentences fit, and a long one doesn't
+ * push the answers out of sight.
  */
 export function questionContext(
 	text: string,

@@ -1,7 +1,7 @@
 import type { DataAdapter } from "obsidian";
 import { describe, expect, it } from "vitest";
 import type { Run } from "../../src/runs/model";
-import { appliedCount, openQuestions } from "../../src/runs/model";
+import { appliedCount, lazyTarget, openQuestions } from "../../src/runs/model";
 import { newRunId, RunStore } from "../../src/runs/store";
 import { sha256 } from "../../src/text";
 import { MemoryAdapter } from "./memory-adapter";
@@ -121,5 +121,22 @@ describe("run helpers", () => {
 		note.questions = [q];
 		expect(appliedCount(run)).toBe(2);
 		expect(openQuestions(run)).toEqual([{ note, item: q }]);
+	});
+});
+
+describe("lazyTarget", () => {
+	function withQuestion(id: string, suggestion: string | null): Run {
+		const run = makeRun(id);
+		const q = { pass: "stylefix", line: 1, kind: "undecided", check: "c", message: "m", options: ["a", "b"], key: "k", suggestion };
+		if (run.notes[0]) run.notes[0].questions = [q];
+		return run;
+	}
+
+	it("is the newest run with an open question that has a suggestion", () => {
+		const newest = withQuestion("r3", null);
+		const middle = withQuestion("r2", "a");
+		const oldest = withQuestion("r1", "b");
+		expect(lazyTarget([newest, middle, oldest])).toBe(middle);
+		expect(lazyTarget([makeRun("r4"), newest])).toBeUndefined();
 	});
 });

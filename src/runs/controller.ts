@@ -19,15 +19,19 @@ export interface Answer {
 const KEEP_RUNS = 10;
 /** Answers to one note within 500 ms of each other go in one batch. The design's choice: it hides the re-run time. */
 const BATCH_MS = 500;
+/**
+ * Changes that write no note are saved at most once a second. run.json is written whole, so saving after every
+ * note of a big folder would rewrite it hundreds of times. A write is saved at once, for its undo record.
+ */
+const SAVE_MS = 1000;
 /** The plugin's own reasons for a note's status. They are plain words already. */
 export const CONFLICT = "Changed during the run. Run again.";
 export const MISSING = "The note was moved or deleted during the run.";
 export const RESTORED = "Restored.";
 export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
 
-
-function plainError(e: unknown): { message: string; details: string } {
-	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details };
+function plainError(e: unknown): NonNullable<Run["error"]> {
+	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details, kind: e.kind };
 	const details = e instanceof Error ? (e.stack ?? e.message) : String(e);
 	return { message: APPLY_FAILED, details };
 }
@@ -68,19 +72,24 @@ export class RunController {
 	private inFlight = new Map<string, Promise<void>>();
 	/** The last store write for each run. RunStore checks for a folder, then makes it, so writes go one at a time. */
 	private saves = new Map<string, Promise<void>>();
+	/** The timer of each run's waiting save, by run id. */
+	private dirty = new Map<string, { run: Run; timer: number }>();
 	/**
-	 * The last re-run's prosefix work. `--decide` rewrites prosefix's cache file whole, without a lock, so a second
-	 * decide could lose answers and a re-run could read a half-written file. Re-runs call prosefix one at a time.
+	 * The last re-run's prosefix work. Re-runs call prosefix one at a time. prosefix's cache locks and merges, so
+	 * this isn't needed for correctness. It keeps "Accept without reviewing" on a big folder from starting
+	 * prosefix for every note at once.
 	 */
 	private cacheWork: Promise<unknown> = Promise.resolve();
 	private batchMs: number;
+	private saveMs: number;
 	/** Aborted by `destroy`. It stops re-runs in flight, and later calls do nothing. */
 	private unload = new AbortController();
 
 	constructor(
-		private deps: { io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number },
+		private deps: { io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number; saveMs?: number },
 	) {
 		this.batchMs = deps.batchMs ?? BATCH_MS;
+		this.saveMs = deps.saveMs ?? SAVE_MS;
 	}
 
 	on(event: "change", cb: () => void): () => void {
@@ -92,9 +101,13 @@ export class RunController {
 		this.listeners.delete(cb);
 	}
 
-	/** For the plugin's unload: stops runs and re-runs, drops unsent answers, and makes later calls do nothing. */
+	/**
+	 * For the plugin's unload: stops runs and re-runs, drops unsent answers, and makes later calls do nothing.
+	 * Waiting saves are written now.
+	 */
 	destroy(): void {
 		this.unload.abort();
+		for (const { run } of [...this.dirty.values()]) this.saveRun(run).catch(() => undefined);
 		for (const batch of this.batches.values()) if (batch.timer) window.clearTimeout(batch.timer);
 		this.batches.clear();
 		for (const abort of this.aborts.values()) abort.abort();
@@ -104,8 +117,11 @@ export class RunController {
 		for (const cb of [...this.listeners]) cb();
 	}
 
+	/** Adds the saved runs. A run started while they load stays. */
 	async load(): Promise<void> {
-		this.runs = await this.deps.store.loadRuns();
+		const saved = await this.deps.store.loadRuns();
+		const ids = new Set(this.runs.map((r) => r.id));
+		this.runs = [...this.runs, ...saved.filter((r) => !ids.has(r.id))].slice(0, KEEP_RUNS);
 		this.emit();
 	}
 
@@ -120,8 +136,26 @@ export class RunController {
 		return next;
 	}
 
+	/** Saves the run now. A waiting save is then not needed. */
 	private saveRun(run: Run): Promise<void> {
+		const waiting = this.dirty.get(run.id);
+		if (waiting) window.clearTimeout(waiting.timer);
+		this.dirty.delete(run.id);
 		return this.persist(run.id, () => this.deps.store.saveRun(run));
+	}
+
+	/**
+	 * Saves the run within `saveMs`, together with any other change in that time. A run pruned meanwhile isn't saved,
+	 * which would bring its folder back.
+	 */
+	private saveSoon(run: Run): void {
+		if (this.dirty.has(run.id)) return;
+		const timer = window.setTimeout(() => {
+			this.dirty.delete(run.id);
+			// A failed save is retried with the run's next save.
+			if (this.runs.includes(run)) this.saveRun(run).catch(() => undefined);
+		}, this.saveMs);
+		this.dirty.set(run.id, { run, timer });
 	}
 
 	/** A note open in an editor runs on stdin with the editor's text, so unsaved edits count. */
@@ -204,10 +238,15 @@ export class RunController {
 				note = newNote(path);
 				run.notes.push(note);
 			}
+			const written = note.written;
 			await this.applyTo(run, note, line, stdinText, false);
+			run.done++;
+			if (note.written !== written) await this.saveRun(run);
+			else this.saveSoon(run);
+		} else {
+			run.done++;
+			this.saveSoon(run);
 		}
-		run.done++;
-		await this.saveRun(run);
 		this.emit();
 	}
 
@@ -216,8 +255,9 @@ export class RunController {
 	 * changes add to the old ones.
 	 */
 	private async applyTo(run: Run, note: NoteState, line: FileLine, stdinText: string | null, rerun: boolean): Promise<void> {
+		delete note.details;
 		if (line.status === "error" || line.status === "skipped") {
-			Object.assign(note, { status: line.status, reason: line.reason, questions: [], notes: [], dismissed: [] });
+			Object.assign(note, { status: line.status, reason: line.reason, questions: [], notes: [], dismissed: [], text: "" });
 			return;
 		}
 		if (line.output === undefined || line.input_sha256 === undefined) {
@@ -230,11 +270,13 @@ export class RunController {
 		// A note the plugin has written stays changed, even when a re-run changes nothing more.
 		note.status = note.written === null ? line.status : "changed";
 		note.reason = line.reason;
-		note.text = line.output;
 
 		const review = line.review ?? [];
 		// A question answered after the batch went out is still pending, so it must not come back.
 		note.questions = review.filter((r) => isQuestion(r) && !note.pendingKeys.includes(r.key ?? ""));
+		// Only questions read the text, for their words and sentence. run.json holds every note, so the text is kept only
+		// while the note has questions, open or waiting to be sent (a failed send puts them back).
+		note.text = note.questions.length > 0 || note.pendingKeys.length > 0 ? line.output : "";
 		const dismissed = note.dismissed.flatMap((i) => note.notes[i] ?? []);
 		note.notes = review.filter((r) => !isQuestion(r));
 		note.dismissed = note.notes.flatMap((n, i) => (dismissed.some((d) => sameNote(d, n)) ? [i] : []));
@@ -247,7 +289,7 @@ export class RunController {
 	private async write(run: Run, note: NoteState, output: string, expectedSha: string, stdinText: string | null): Promise<boolean> {
 		const { io, store } = this.deps;
 		const drop = (status: "conflict" | "error", reason: string): false => {
-			Object.assign(note, { status, reason, questions: [], notes: [], dismissed: [] });
+			Object.assign(note, { status, reason, questions: [], notes: [], dismissed: [], text: "" });
 			return false;
 		};
 		if (!note.hasSnapshot) {
@@ -335,6 +377,7 @@ export class RunController {
 			this.emit();
 			return;
 		}
+		const written = note.written;
 		note.busy = true;
 		this.emit();
 		try {
@@ -366,12 +409,15 @@ export class RunController {
 			unpend();
 			note.questions = [...note.questions, ...batch.items.map((p) => p.item)]
 				.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+			const { message, details } = plainError(e);
 			note.status = "error";
-			note.reason = plainError(e).message;
+			note.reason = message;
+			note.details = details;
 		} finally {
 			note.busy = false;
 			// A failed save is retried with the run's next save.
-			await this.saveRun(run).catch(() => undefined);
+			if (note.written !== written) await this.saveRun(run).catch(() => undefined);
+			else this.saveSoon(run);
 			this.emit();
 		}
 	}
@@ -393,8 +439,7 @@ export class RunController {
 		const { run, note } = this.find(runId, notePath);
 		if (!run || !note?.notes[index] || note.dismissed.includes(index)) return;
 		note.dismissed.push(index);
-		// A failed save is retried with the run's next save.
-		this.saveRun(run).catch(() => undefined);
+		this.saveSoon(run);
 		this.emit();
 	}
 
@@ -456,10 +501,10 @@ export class RunController {
 			if (batch?.timer) window.clearTimeout(batch.timer);
 			this.batches.delete(k);
 			Object.assign(note, {
-				status: "unchanged", reason: RESTORED, text: snapshot, written: null, editedSinceWrite: false, changes: [],
-				questions: [],
-				notes: [], dismissed: [], pendingKeys: [],
+				status: "unchanged", reason: RESTORED, text: "", written: null, editedSinceWrite: false, changes: [],
+				questions: [], notes: [], dismissed: [], pendingKeys: [],
 			});
+			delete note.details;
 			return "restored";
 		});
 	}
