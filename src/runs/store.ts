@@ -22,8 +22,14 @@ export class RunStore {
 		return `${this.dir}/${runId}`;
 	}
 
+	/** Another write may make the folder between the check and the mkdir. That is fine. */
 	private async ensure(path: string): Promise<void> {
-		if (!(await this.adapter.exists(path))) await this.adapter.mkdir(path);
+		if (await this.adapter.exists(path)) return;
+		try {
+			await this.adapter.mkdir(path);
+		} catch (e) {
+			if (!(await this.adapter.exists(path))) throw e;
+		}
 	}
 
 	private async ensureRunDir(runId: string): Promise<void> {

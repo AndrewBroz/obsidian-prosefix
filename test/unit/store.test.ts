@@ -4,40 +4,7 @@ import type { Run } from "../../src/runs/model";
 import { appliedCount, openQuestions } from "../../src/runs/model";
 import { newRunId, RunStore } from "../../src/runs/store";
 import { sha256 } from "../../src/text";
-
-/** An in-memory stand-in for the parts of DataAdapter the store uses. Paths are vault-relative. */
-class MemoryAdapter {
-	files = new Map<string, string>();
-	dirs = new Set<string>();
-	exists(p: string): Promise<boolean> {
-		return Promise.resolve(this.files.has(p) || this.dirs.has(p));
-	}
-	mkdir(p: string): Promise<void> {
-		this.dirs.add(p);
-		return Promise.resolve();
-	}
-	read(p: string): Promise<string> {
-		const v = this.files.get(p);
-		return v === undefined ? Promise.reject(new Error(`ENOENT ${p}`)) : Promise.resolve(v);
-	}
-	write(p: string, data: string): Promise<void> {
-		const parent = p.slice(0, p.lastIndexOf("/"));
-		if (!this.dirs.has(parent)) return Promise.reject(new Error(`no folder ${parent}`));
-		this.files.set(p, data);
-		return Promise.resolve();
-	}
-	list(p: string): Promise<{ files: string[]; folders: string[] }> {
-		const prefix = `${p}/`;
-		const direct = (x: string): boolean => x.startsWith(prefix) && !x.slice(prefix.length).includes("/");
-		return Promise.resolve({ files: [...this.files.keys()].filter(direct), folders: [...this.dirs].filter(direct) });
-	}
-	rmdir(p: string): Promise<void> {
-		const prefix = `${p}/`;
-		for (const f of [...this.files.keys()]) if (f.startsWith(prefix)) this.files.delete(f);
-		for (const d of [...this.dirs]) if (d === p || d.startsWith(prefix)) this.dirs.delete(d);
-		return Promise.resolve();
-	}
-}
+import { MemoryAdapter } from "./memory-adapter";
 
 const DIR = ".obsidian/plugins/prosefix/runs";
 
@@ -119,6 +86,19 @@ describe("RunStore", () => {
 		const runs = await store.loadRuns();
 		expect(runs.map((r) => r.id)).toEqual(ids.slice(2).reverse());
 		expect([...adapter.files.keys()].some((f) => f.includes("/r00/"))).toBe(false);
+	});
+
+	it("accepts a folder another write made between its check and its mkdir", async () => {
+		const { adapter, store } = setup();
+		const mkdir = adapter.mkdir.bind(adapter);
+		adapter.mkdir = async (p: string): Promise<void> => {
+			await mkdir(p);
+			throw new Error(`EEXIST ${p}`);
+		};
+		await store.saveSnapshot("r1", "Drafts/a.md", "t");
+		expect(await store.readSnapshot("r1", "Drafts/a.md")).toBe("t");
+		adapter.mkdir = (p: string): Promise<void> => Promise.reject(new Error(`EACCES ${p}`));
+		await expect(store.saveRun(makeRun("r2"))).rejects.toThrow("EACCES");
 	});
 
 	it("makes ids that sort by time", () => {

@@ -69,7 +69,8 @@ export interface SummaryLine {
 	type: "summary";
 	schema: number;
 	prosefix: string;
-	endpoint: { url: string; model: string; source: string };
+	/** Null when prosefix has no language model. */
+	endpoint: { url: string; model: string; source: string } | null;
 	skipped: Skipped[];
 }
 

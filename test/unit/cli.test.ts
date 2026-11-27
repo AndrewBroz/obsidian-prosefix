@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -95,6 +95,30 @@ describe("Prosefix", () => {
 		await new Promise((r) => setTimeout(r, 700));
 		expect(seen).toHaveLength(count);
 	});
+
+	it("kills a run that ignores SIGTERM", async () => {
+		const pidFile = join(tempDir(), "pid");
+		const exe = script(`trap '' TERM\necho $$ > ${pidFile}\nwhile true; do sleep 0.1; done`);
+		const ctl = new AbortController();
+		const p = new Prosefix(exe, process.env).run([], () => undefined, { signal: ctl.signal });
+		while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").endsWith("\n")) await new Promise((r) => setTimeout(r, 20));
+		ctl.abort();
+		expect((await rejection(p)).kind).toBe("cancelled");
+		const pid = Number(readFileSync(pidFile, "utf8"));
+		const alive = (): boolean => {
+			try {
+				process.kill(pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		await new Promise((r) => setTimeout(r, 500));
+		expect(alive()).toBe(true);
+		// SIGKILL follows SIGTERM after 2 s.
+		await new Promise((r) => setTimeout(r, 2000));
+		expect(alive()).toBe(false);
+	}, 5000);
 
 	it("rejects at once when the signal is already aborted", async () => {
 		const ctl = new AbortController();

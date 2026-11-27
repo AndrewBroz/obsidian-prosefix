@@ -53,6 +53,7 @@ export class Prosefix {
 			let settled = false;
 			let stderr = "";
 			let pending = "";
+			let killTimer: number | null = null;
 
 			const settle = (finish: () => void): void => {
 				if (settled) return;
@@ -61,7 +62,11 @@ export class Prosefix {
 				finish();
 			};
 			const fail = (e: ProsefixError): void => {
-				child.kill("SIGTERM");
+				if (!settled && child.exitCode === null && child.signalCode === null) {
+					child.kill("SIGTERM");
+					// A process that ignores SIGTERM for 2 s is killed outright.
+					killTimer ??= window.setTimeout(() => child.kill("SIGKILL"), 2000);
+				}
 				settle(() => reject(e));
 			};
 			const onAbort = (): void => fail(new ProsefixError("cancelled", "The run was cancelled."));
@@ -99,6 +104,7 @@ export class Prosefix {
 				}
 			});
 			child.on("close", (code) => {
+				if (killTimer) window.clearTimeout(killTimer);
 				if (pending) emit(pending);
 				pending = "";
 				settle(() => resolve({ code, stderr }));
