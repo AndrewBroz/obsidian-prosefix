@@ -1,0 +1,78 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { minimalEdit, questionContext, sha256 } from "../../src/text";
+
+describe("sha256", () => {
+	it("hashes UTF-8 text", () => {
+		const expected = createHash("sha256").update(Buffer.from("é")).digest("hex");
+		expect(sha256("é")).toBe(expected);
+		expect(sha256("é")).not.toBe(createHash("sha256").update(Buffer.from("é", "latin1")).digest("hex"));
+	});
+});
+
+describe("minimalEdit", () => {
+	function apply(before: string, e: { from: number; to: number; text: string }): string {
+		return before.slice(0, e.from) + e.text + before.slice(e.to);
+	}
+
+	it("returns null for equal text", () => {
+		expect(minimalEdit("same", "same")).toBeNull();
+	});
+
+	it("trims the common prefix and suffix", () => {
+		expect(minimalEdit("a colour here", "a color here")).toEqual({ from: 6, to: 7, text: "" });
+	});
+
+	it("handles an insertion at the end and a deletion at the start", () => {
+		expect(minimalEdit("abc", "abcd")).toEqual({ from: 3, to: 3, text: "d" });
+		expect(minimalEdit("xabc", "abc")).toEqual({ from: 0, to: 1, text: "" });
+	});
+
+	it("handles repeated characters without overlapping prefix and suffix", () => {
+		const e = minimalEdit("aa", "aaa");
+		expect(e && apply("aa", e)).toBe("aaa");
+	});
+
+	it("keeps a surrogate pair whole when a change is inside an emoji", () => {
+		const before = "x 😀 y";
+		const after = "x 😁 y";
+		const e = minimalEdit(before, after);
+		expect(e).toEqual({ from: 2, to: 4, text: "😁" });
+		expect(e && apply(before, e)).toBe(after);
+	});
+
+	it("keeps a pair whole when the suffix would start inside it", () => {
+		const before = "a😀";
+		const after = "a😁";
+		const e = minimalEdit(before, after);
+		expect(e && apply(before, e)).toBe(after);
+		expect(e?.from).toBe(1);
+	});
+});
+
+describe("questionContext", () => {
+	const text = "Intro 😀 here. The licence was old. Next one.";
+
+	it("extracts context with UTF-16 offsets", () => {
+		const start = text.indexOf("licence");
+		const ctx = questionContext(text, start, start + "licence".length);
+		expect(ctx.span).toBe("licence");
+		expect(ctx.before).toBe("The ");
+		expect(ctx.after).toBe(" was old.");
+	});
+
+	it("stops at newlines", () => {
+		const t = "First line\nthe word here\nlast";
+		const start = t.indexOf("word");
+		expect(questionContext(t, start, start + 4)).toEqual({ before: "the ", span: "word", after: " here" });
+	});
+
+	it("trims long context with ellipses to max characters", () => {
+		const t = `${"a".repeat(300)} word ${"b".repeat(300)}`;
+		const start = t.indexOf("word");
+		const ctx = questionContext(t, start, start + 4, 60);
+		expect(ctx.before.startsWith("…")).toBe(true);
+		expect(ctx.after.endsWith("…")).toBe(true);
+		expect(ctx.before.length + ctx.span.length + ctx.after.length).toBeLessThanOrEqual(60);
+	});
+});
