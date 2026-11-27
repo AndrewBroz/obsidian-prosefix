@@ -13,6 +13,7 @@ export default defineConfig([
 		".obsidian-sandbox",
 		".obsidian-cache",
 		"scripts/obsidian-sandbox",
+		"test/fixtures",
 		"esbuild.config.mjs",
 		"version-bump.mjs",
 	]),
