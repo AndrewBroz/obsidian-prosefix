@@ -192,9 +192,9 @@ describe("Runs", function() {
 		await browser.$(`${card("essay.md", "3b9e0c1d2a4f5e6a7b8c9d0e")} .prosefix-card-question`).click();
 		const highlight = browser.$(".workspace-leaf .prosefix-highlight");
 		await highlight.waitForExist();
-		await expect(highlight).toHaveText("licence");
+		await expect(highlight).toHaveText("license");
 		const marked = await browser.$(`${card("essay.md", "3b9e0c1d2a4f5e6a7b8c9d0e")} mark`).getText();
-		expect(marked).toBe("licence");
+		expect(marked).toBe("license");
 	});
 
 	it("each card shows the rule that settles it", async function() {
@@ -247,8 +247,8 @@ describe("Runs", function() {
 		const cards = await browser.$$(`${NEWEST} .prosefix-card`).map((el) => el.$(".prosefix-card-question").getText());
 		expect(cards).toEqual(["practice or practise?"]);
 		expect(await notices()).toContain("1 question had no suggestion and is still open.");
-		// essay's licence question suggests "license", so its text changes. notes' suggestion keeps its word.
-		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output.replace("a licence for", "a license for"));
+		// essay uses "license" as a noun, and its suggestion "licence" changes the text. notes' suggestion keeps its word.
+		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output.replace("a license for", "a licence for"));
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.output);
 	});
 

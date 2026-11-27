@@ -200,19 +200,19 @@ describe("RunController", () => {
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		const licence = question(run, ESSAY, "licence");
 		const practise = question(run, ESSAY, "practise");
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		expect(note(run, ESSAY).questions.map((q) => q.key)).toEqual([practise.key]);
 		expect(note(run, ESSAY).pendingKeys).toEqual([licence.key]);
 		await ctl.flush();
 
 		const text = io.notes.get(ESSAY) ?? "";
-		expect(text).toContain("needed a license for");
+		expect(text).toContain("needed a licence for");
 		const left = note(run, ESSAY).questions;
 		expect(left.map((q) => q.key)).toEqual([practise.key]);
 		expect(text.slice(left[0]?.start, left[0]?.end)).toBe("practise");
 		expect(note(run, ESSAY)).toMatchObject({ busy: false, pendingKeys: [], written: sha256(text) });
 		expect(decided(state)).toEqual([{
-			path: io.fullPath(ESSAY), key: licence.key, choice: "license", word: "licence", options: ["licence", "license"],
+			path: io.fullPath(ESSAY), key: licence.key, choice: "licence", word: "license", options: ["licence", "license"],
 		}]);
 		expect(calls(state).at(-1)?.argv).toEqual(expect.arrayContaining(["--llm", "cached"]));
 	});
@@ -228,7 +228,7 @@ describe("RunController", () => {
 			if (answeredSecond && note(run, ESSAY).questions.some((q) => q.key === practise.key)) reappeared = true;
 		});
 
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		const first = ctl.flush();
 		expect(note(run, ESSAY).busy).toBe(true);
 		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: "practice" });
@@ -237,7 +237,7 @@ describe("RunController", () => {
 		await ctl.flush();
 
 		const text = io.notes.get(ESSAY) ?? "";
-		expect(text).toContain("needed a license for");
+		expect(text).toContain("needed a licence for");
 		expect(text).toContain("Please practice the speech");
 		expect(reappeared).toBe(false);
 		expect(note(run, ESSAY).questions).toEqual([]);
@@ -253,7 +253,7 @@ describe("RunController", () => {
 		const licence = question(run, ESSAY, "licence");
 
 		current = broken;
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		await ctl.flush();
 		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: PLAIN_MESSAGES.failed, pendingKeys: [] });
 		expect(note(run, ESSAY).details).toContain("Exit code: 2");
@@ -261,11 +261,11 @@ describe("RunController", () => {
 		expect(io.notes.get(ESSAY)).toBe(fixture("essay").output);
 
 		current = good;
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		await ctl.flush();
 		expect(note(run, ESSAY)).toMatchObject({ status: "changed", reason: "" });
 		expect(note(run, ESSAY).details).toBeUndefined();
-		expect(io.notes.get(ESSAY)).toContain("needed a license for");
+		expect(io.notes.get(ESSAY)).toContain("needed a licence for");
 	});
 
 	it("sends each answer with the question's word and options", async () => {
@@ -278,7 +278,7 @@ describe("RunController", () => {
 		await ctl.flush();
 		const full = io.fullPath(ESSAY);
 		expect(decided(state)).toEqual([
-			{ path: full, key: licence.key, choice: "KEEP", word: "licence", options: ["licence", "license"] },
+			{ path: full, key: licence.key, choice: "KEEP", word: "license", options: ["licence", "license"] },
 			{ path: full, key: practise.key, choice: { text: "rehearse" }, word: "practise", options: ["practice", "practise"] },
 		]);
 	});
@@ -289,7 +289,7 @@ describe("RunController", () => {
 		ctl.acceptSuggestions(run.id);
 		await ctl.flush();
 		const sent = decided(state).find((d) => d.path === io.fullPath(ESSAY));
-		expect(sent).toMatchObject({ choice: "license", word: "licence", options: ["licence", "license"] });
+		expect(sent).toMatchObject({ choice: "licence", word: "license", options: ["licence", "license"] });
 		for (const d of decided(state)) {
 			expect(typeof d.word).toBe("string");
 			expect(Array.isArray(d.options)).toBe(true);
@@ -303,7 +303,7 @@ describe("RunController", () => {
 		expect(ctl.acceptSuggestions(run.id)).toEqual({ sent: withSuggestion, withoutSuggestion: 1 });
 		await ctl.flush();
 		expect(openQuestions(run).map((q) => q.item.message)).toEqual(["practice or practise?"]);
-		expect(io.notes.get(ESSAY)).toContain("needed a license for");
+		expect(io.notes.get(ESSAY)).toContain("needed a licence for");
 		expect(io.notes.get(NOTES)).toBe(fixture("notes").output);
 	});
 
@@ -347,10 +347,10 @@ describe("RunController", () => {
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		const licence = question(run, ESSAY, "licence");
 		io.set(ESSAY, `${io.notes.get(ESSAY) ?? ""}One more line.\n`);
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		await ctl.flush();
 		const afterReRun = io.notes.get(ESSAY);
-		expect(afterReRun).toContain("needed a license for");
+		expect(afterReRun).toContain("needed a licence for");
 		expect(note(run, ESSAY).editedSinceWrite).toBe(true);
 
 		expect(await ctl.undoRun(run.id)).toEqual({ restored: [NOTES], conflicts: [ESSAY] });
@@ -373,7 +373,7 @@ describe("RunController", () => {
 		const licence = question(run, ESSAY, "licence");
 		const practise = question(run, ESSAY, "practise");
 		editOnWrite = true;
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		const first = ctl.flush();
 		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: "practice" });
 		await first;
@@ -396,7 +396,7 @@ describe("RunController", () => {
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		const licence = question(run, ESSAY, "licence");
 		current = silent;
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		await ctl.flush();
 		expect(note(run, ESSAY)).toMatchObject({ status: "error", pendingKeys: [] });
 		expect(note(run, ESSAY).reason).toBe("prosefix sent something the plugin doesn't understand. It may need an update.");
@@ -544,7 +544,7 @@ describe("RunController", () => {
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		const licence = question(run, ESSAY, "licence");
 		const practise = question(run, ESSAY, "practise");
-		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
 		const first = ctl.flush();
 		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: "practice" });
 		await first;

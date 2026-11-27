@@ -1,6 +1,6 @@
 {
-  "original": "The committee reviewed the color scheme on Tuesday.\nThe launch 🎉 needed a licence for the new typeface.\nEveryone will recieve the final draft on Friday.\nPlease practise the speech before the review.\n",
-  "output": "The committee reviewed the colour scheme on Tuesday.\nThe launch 🎉 needed a licence for the new typeface.\nEveryone will receive the final draft on Friday.\nPlease practise the speech before the review.\n",
+  "original": "The committee reviewed the color scheme on Tuesday.\nThe launch 🎉 needed a license for the new typeface.\nEveryone will recieve the final draft on Friday.\nPlease practise the speech before the review.\n",
+  "output": "The committee reviewed the colour scheme on Tuesday.\nThe launch 🎉 needed a license for the new typeface.\nEveryone will receive the final draft on Friday.\nPlease practise the speech before the review.\n",
   "changes": [
     {
       "id": "s1",
@@ -44,9 +44,9 @@
         "licence",
         "license"
       ],
-      "suggestion": "license",
+      "suggestion": "licence",
       "confidence": 0.62,
-      "reason": "US spelling",
+      "reason": "noun sense",
       "key": "3b9e0c1d2a4f5e6a7b8c9d0e",
       "explain": "In British English, ‘licence’ is the noun (a driving licence) and ‘license’ is the verb (licensed to sell)."
     },
