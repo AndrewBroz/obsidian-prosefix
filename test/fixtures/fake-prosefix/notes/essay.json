@@ -47,7 +47,8 @@
       "suggestion": "license",
       "confidence": 0.62,
       "reason": "US spelling",
-      "key": "3b9e0c1d2a4f5e6a7b8c9d0e"
+      "key": "3b9e0c1d2a4f5e6a7b8c9d0e",
+      "explain": "In British English, ‘licence’ is the noun (a driving licence) and ‘license’ is the verb (licensed to sell)."
     },
     {
       "pass": "stylefix",
@@ -64,7 +65,8 @@
       "suggestion": null,
       "confidence": null,
       "reason": "",
-      "key": "7a1d4c8e2b6f9a0c3e5d7b91"
+      "key": "7a1d4c8e2b6f9a0c3e5d7b91",
+      "explain": "In British English, ‘practice’ is the noun (a doctor’s practice) and ‘practise’ is the verb (practise the speech)."
     },
     {
       "pass": "proofix",

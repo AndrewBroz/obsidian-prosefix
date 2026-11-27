@@ -34,6 +34,8 @@ export interface ReviewItem {
 	confidence?: number | null;
 	reason?: string;
 	key?: string;
+	/** The rule for the person answering: the distinction in the target variety or style, with a tiny example. */
+	explain?: string;
 }
 
 export interface FileSettings {

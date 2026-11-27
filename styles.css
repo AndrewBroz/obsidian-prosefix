@@ -450,6 +450,13 @@ button.prosefix-quiet:hover {
 	color: inherit;
 }
 
+/* The rule that settles the question. Most people answering aren't editors, so it reads as body text. */
+.prosefix-card-explain {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	line-height: var(--line-height-normal);
+}
+
 .prosefix-card-suggestion {
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);

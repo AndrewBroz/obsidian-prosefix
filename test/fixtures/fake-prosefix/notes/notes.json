@@ -33,7 +33,8 @@
       "suggestion": "KEEP",
       "confidence": 0.8,
       "reason": "already correct",
-      "key": "c4e8a2f6b0d1957e3a8c6b24"
+      "key": "c4e8a2f6b0d1957e3a8c6b24",
+      "explain": "In British English, ‘licence’ is the noun (a driving licence) and ‘license’ is the verb (licensed to sell)."
     }
   ]
 }

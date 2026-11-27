@@ -1,5 +1,5 @@
-// One open question as a card: where it is, the question, the sentence with the words marked, the model's
-// suggestion, and the answers. Number keys pick the numbered options, so each option shows its number.
+// One open question as a card: where it is, the question, the sentence with the words marked, the rule that
+// settles it, the model's suggestion, and the answers. Number keys pick the numbered options, so each option shows its number.
 import type { Choice, ReviewItem } from "../prosefix/contract";
 import type { NoteState } from "../runs/model";
 import { questionContext } from "../text";
@@ -7,7 +7,7 @@ import { fileName } from "./labels";
 
 /** prosefix's choice for leaving the text as it is. */
 export const KEEP = "KEEP";
-/** Shown when prosefix sends a question without a message. */
+/** The question line when the message is missing or is shown as the rule. */
 const FALLBACK_QUESTION = "Which is right here?";
 /** Options past the ninth have no number key. */
 export const MAX_KEYED = 9;
@@ -17,6 +17,18 @@ export interface CardActions {
 	edit: () => void;
 	/** Opens the note and marks the words. */
 	open: () => void;
+}
+
+/**
+ * The card's question line and its rule. The rule is prosefix's `explain`, or the message when there is none; then
+ * the question line is the generic one, so the same words don't show twice. The rule is null when there is nothing
+ * to say.
+ */
+export function cardText(item: ReviewItem): { question: string; explain: string | null } {
+	const message = item.message.trim();
+	const explain = item.explain?.trim() || message;
+	if (!explain) return { question: FALLBACK_QUESTION, explain: null };
+	return { question: !message || explain === message ? FALLBACK_QUESTION : message, explain };
 }
 
 /**
@@ -49,7 +61,7 @@ export function renderCard(
 	meta.createSpan({ text: `${fileName(note.path)}:${item.line}` });
 	if (note.busy) meta.createSpan({ cls: "prosefix-card-busy", text: "Updating…" });
 
-	const question = item.message.trim() || FALLBACK_QUESTION;
+	const { question, explain } = cardText(item);
 	card.createDiv({ cls: "prosefix-card-question", text: question });
 
 	if (item.start !== undefined && item.end !== undefined) {
@@ -59,6 +71,7 @@ export function renderCard(
 		excerpt.createEl("mark", { text: span });
 		excerpt.appendText(after);
 	}
+	if (explain) card.createDiv({ cls: "prosefix-card-explain", text: explain });
 
 	const suggestion = suggestionText(item);
 	if (suggestion) card.createDiv({ cls: "prosefix-card-suggestion", text: suggestion });

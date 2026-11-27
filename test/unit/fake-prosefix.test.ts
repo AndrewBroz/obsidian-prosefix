@@ -94,6 +94,17 @@ describe("fake prosefix", () => {
 		expect(essay?.input_sha256).toMatch(/^[0-9a-f]{64}$/);
 	});
 
+	it("gives every question a rule, for each kind of question", () => {
+		const dir = vault();
+		const rules = JSON.parse(readFileSync(join(FAKE_DIR, "notes", "rules.json"), "utf8")) as { original: string };
+		writeFileSync(join(dir, "rules.md"), rules.original);
+		const questions = fileLines(run(["--json-lines", dir]).stdout).flatMap((f) => (f.review ?? []).filter(isQuestion));
+		expect(questions.map((q) => q.check).sort()).toEqual(
+			["ambiguous", "ambiguous", "ambiguous", "doubled-word", "punctuation", "serial-comma"],
+		);
+		for (const q of questions) expect(q.explain?.trim()).toBeTruthy();
+	});
+
 	it("drops suggestions with --llm none", () => {
 		const dir = vault();
 		const essay = fileLines(run(["--json-lines", "--llm", "none", dir]).stdout).find((f) => f.path.endsWith("essay.md"));

@@ -197,6 +197,26 @@ describe("Runs", function() {
 		expect(marked).toBe("licence");
 	});
 
+	it("each card shows the rule that settles it", async function() {
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Rules/rules.md", isFolder: false });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		const cards = await browser.$$(`${NEWEST} .prosefix-card`).map(async (el) => ({
+			question: await el.$(".prosefix-card-question").getText(),
+			explain: await el.$(".prosefix-card-explain").getText(),
+		}));
+		expect(cards.map((c) => c.question)).toEqual([
+			"Comma before ‘and’?", "Comma inside or outside the quote?", "‘The the’: a doubled word?",
+		]);
+		expect(cards.map((c) => c.explain)).toEqual([
+			expect.stringContaining("Oxford style puts a comma before the last item"),
+			expect.stringContaining("In British English, a comma goes inside the closing quote"),
+			expect.stringContaining("The word ‘the’ appears twice in a row."),
+		]);
+	});
+
 	it("Edit… stores your own words", async function() {
 		await fixDrafts();
 		await browser.$(`${card("notes.md", "c4e8a2f6b0d1957e3a8c6b24")} button[aria-label="Write it your way (E)"]`).click();

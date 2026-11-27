@@ -1,0 +1,59 @@
+{
+  "original": "We packed tents, stoves and maps for the trip.\nShe called it “the best weekend”, and meant it.\nThe the guide met us at the station.\n",
+  "output": "We packed tents, stoves and maps for the trip.\nShe called it “the best weekend”, and meant it.\nThe the guide met us at the station.\n",
+  "changes": [],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "serial-comma",
+      "message": "Comma before ‘and’?",
+      "start": 17,
+      "end": 27,
+      "options": [
+        "stoves, and"
+      ],
+      "suggestion": "stoves, and",
+      "confidence": 0.81,
+      "reason": "Oxford style",
+      "key": "5d2c9e1a7b3f0d4e6a8c2b51",
+      "explain": "Oxford style puts a comma before the last item in a list of three or more (tents, stoves, and maps)."
+    },
+    {
+      "pass": "stylefix",
+      "line": 2,
+      "kind": "undecided",
+      "check": "punctuation",
+      "message": "Comma inside or outside the quote?",
+      "start": 78,
+      "end": 80,
+      "options": [
+        "”,",
+        ",”"
+      ],
+      "suggestion": "”,",
+      "confidence": 0.74,
+      "reason": "not part of the quote",
+      "key": "9e4b1c7d2a6f3e0b8d5c1a72",
+      "explain": "In British English, a comma goes inside the closing quote only when it belongs to the words quoted (she called it “the best”, and meant it)."
+    },
+    {
+      "pass": "proofix",
+      "line": 3,
+      "kind": "undecided",
+      "check": "doubled-word",
+      "message": "‘The the’: a doubled word?",
+      "start": 95,
+      "end": 102,
+      "options": [
+        "The"
+      ],
+      "suggestion": "The",
+      "confidence": 0.97,
+      "reason": "repeated word",
+      "key": "2f8a6d0c4e1b9a7d3c5e0f63",
+      "explain": "The word ‘the’ appears twice in a row. That is usually a slip; keep both only if you meant them."
+    }
+  ]
+}
