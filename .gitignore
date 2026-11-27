@@ -12,3 +12,6 @@ data.json
 
 # Obsidian sandbox (scripts/obsidian-sandbox)
 .obsidian-sandbox/
+
+# superpowers plan workspaces
+.superpowers/
