@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewItem } from "../../src/prosefix/contract";
-import { cardText, suggestionText } from "../../src/ui/card";
+import { cardText, optionLabel, suggestionText } from "../../src/ui/card";
 
 function question(over: Partial<ReviewItem>): ReviewItem {
 	return { pass: "stylefix", line: 2, kind: "undecided", check: "ambiguous", message: "licence or license?", ...over };
@@ -52,5 +52,36 @@ describe("cardText", () => {
 	it("has no rule block when there is nothing to say", () => {
 		expect(cardText(question({ message: " ", explain: "" }))).toEqual({ question: "Which is right here?", explain: null });
 		expect(cardText(question({ message: "", explain: RULE }))).toEqual({ question: "Which is right here?", explain: RULE });
+	});
+});
+
+describe("optionLabel", () => {
+	const text = "We packed tents.\nShe called it \u201cthe best weekend\u201d, and meant it.\nThe the guide met us.\n";
+	const quote = text.indexOf("\u201d,");
+	const doubled = text.indexOf("The the");
+
+	it("shows a punctuation option in place, with a word on each side", () => {
+		expect(optionLabel(text, quote, quote + 2, "\u201d,")).toBe("\u2026weekend\u201d, and\u2026");
+		expect(optionLabel(text, quote, quote + 2, ",\u201d")).toBe("\u2026weekend,\u201d and\u2026");
+	});
+
+	it("shows a short word option in place, without crossing the line", () => {
+		expect(optionLabel(text, doubled, doubled + 7, "The")).toBe("The guide\u2026");
+	});
+
+	it("leaves word options as they are", () => {
+		const start = text.indexOf("tents");
+		expect(optionLabel(text, start, start + 5, "tent\u2019s")).toBe("tent\u2019s");
+		expect(optionLabel(text, start, start + 5, "licence")).toBe("licence");
+	});
+
+	it("leaves the option bare without a span", () => {
+		expect(optionLabel(text, undefined, undefined, "\u201d,")).toBe("\u201d,");
+	});
+
+	it("doesn't cut an emoji next to the span", () => {
+		const emoji = "A \ud83c\udf89, b.";
+		const comma = emoji.indexOf(",");
+		expect(optionLabel(emoji, comma, comma + 1, ";")).toBe("\u2026\ud83c\udf89; b.");
 	});
 });

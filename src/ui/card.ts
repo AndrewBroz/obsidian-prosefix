@@ -31,6 +31,33 @@ export function cardText(item: ReviewItem): { question: string; explain: string 
 	return { question: !message || explain === message ? FALLBACK_QUESTION : message, explain };
 }
 
+/** Options this short, or with no letters, are hard to read alone: a punctuation mark, or a word like "The". */
+const SHORT_OPTION = 3;
+
+/**
+ * An option's chip text. A short option, or one with no letters, is shown in place: the span replaced by it, with
+ * about a word of the note on each side, on the same line ("…weekend”, and…"). `…` marks a line that goes on.
+ * Other options, or a question without a span, show the option as it is. The option itself is what --decide gets.
+ */
+export function optionLabel(text: string, start: number | undefined, end: number | undefined, option: string): string {
+	if (start === undefined || end === undefined) return option;
+	if (option.length > SHORT_OPTION && /\p{L}/u.test(option)) return option;
+	const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+	const newline = text.indexOf("\n", end);
+	const lineEnd = newline < 0 ? text.length : newline;
+	const space = (i: number): boolean => /\s/.test(text.charAt(i));
+	// Words end at white space, so a surrogate pair is never split.
+	let from = start;
+	while (from > lineStart && space(from - 1)) from--;
+	while (from > lineStart && !space(from - 1)) from--;
+	let to = end;
+	while (to < lineEnd && space(to)) to++;
+	while (to < lineEnd && !space(to)) to++;
+	const before = text.slice(from, start);
+	const after = text.slice(end, to);
+	return `${from > lineStart ? "\u2026" : ""}${before}${option}${after}${to < lineEnd ? "\u2026" : ""}`;
+}
+
 /**
  * "Suggested: licence (noun sense, 62% sure)", "Suggested: keep it as it is (already correct)", or null without a
  * suggestion. The parentheses are left out when there is neither a reason nor a confidence.
@@ -81,12 +108,13 @@ export function renderCard(
 	(item.options ?? []).forEach((option, i) => {
 		const suggested = option === item.suggestion;
 		const key = i < MAX_KEYED ? ` (${i + 1})` : "";
+		const label = optionLabel(note.text, item.start, item.end, option);
 		const button = answers.createEl("button", {
 			cls: suggested ? "prosefix-option mod-suggested" : "prosefix-option",
-			attr: { "aria-label": `${option}${suggested ? ", suggested" : ""}${key}` },
+			attr: { "aria-label": `${label}${suggested ? ", suggested" : ""}${key}` },
 		});
 		if (key) button.createSpan({ cls: "prosefix-key", text: String(i + 1) });
-		button.createSpan({ text: option });
+		button.createSpan({ text: label });
 		button.addEventListener("click", () => actions.pick(option));
 	});
 	const keepSuggested = item.suggestion === KEEP;

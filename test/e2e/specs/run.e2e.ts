@@ -206,6 +206,7 @@ describe("Runs", function() {
 		const cards = await browser.$$(`${NEWEST} .prosefix-card`).map(async (el) => ({
 			question: await el.$(".prosefix-card-question").getText(),
 			explain: await el.$(".prosefix-card-explain").getText(),
+			options: await el.$$(".prosefix-option span:last-child").map((o) => o.getText()),
 		}));
 		expect(cards.map((c) => c.question)).toEqual([
 			"Comma before ‘and’?", "Comma inside or outside the quote?", "‘The the’: a doubled word?",
@@ -214,6 +215,10 @@ describe("Runs", function() {
 			expect.stringContaining("Oxford style puts a comma before the last item"),
 			expect.stringContaining("In British English, a comma goes inside the closing quote"),
 			expect.stringContaining("The word ‘the’ appears twice in a row."),
+		]);
+		// Punctuation and short options show in place; a longer option with letters stays bare.
+		expect(cards.map((c) => c.options)).toEqual([
+			["stoves, and"], ["…weekend”, and…", "…weekend,” and…"], ["The guide…"],
 		]);
 	});
 
