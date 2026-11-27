@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultModel, explainFailure, OTHER, PROVIDERS, providerFor, type Provider } from "../../src/prosefix/providers";
+import { defaultModel, explainFailure, OTHER, PROVIDERS, providerFor, sameUrl, type Provider } from "../../src/prosefix/providers";
 
 describe("PROVIDERS", () => {
 	it("lists the five providers in order", () => {
@@ -69,5 +69,18 @@ describe("explainFailure", () => {
 
 	it("asks to check Ollama is running", () => {
 		expect(explainFailure(byId("ollama"), "Could not connect.")).toBe("Ollama didn't answer. Check that it is running, then try again.");
+	});
+});
+
+describe("sameUrl", () => {
+	it("ignores case, a trailing slash and 127.0.0.1 for localhost", () => {
+		expect(sameUrl("https://api.anthropic.com/v1/", "https://API.anthropic.com/v1")).toBe(true);
+		expect(sameUrl("http://127.0.0.1:11434/v1", "http://localhost:11434/v1/")).toBe(true);
+	});
+
+	it("is false for other servers or no URL", () => {
+		expect(sameUrl("https://api.openai.com/v1", "https://openrouter.ai/api/v1")).toBe(false);
+		expect(sameUrl("https://api.openai.com/v1", null)).toBe(false);
+		expect(sameUrl("", "")).toBe(false);
 	});
 });

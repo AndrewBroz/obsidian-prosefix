@@ -186,6 +186,62 @@ describe("fake prosefix", () => {
 		}
 	});
 
+	it("decide stores word and options, and rejects them of the wrong kind", () => {
+		const state = tempDir();
+		const good = { path: "/a.md", key: "k", choice: "licence", word: "licence", options: ["licence", "license"] };
+		expect(run(["--decide"], { input: JSON.stringify({ decisions: [good] }), state }).status).toBe(0);
+		const cache = JSON.parse(readFileSync(join(state, "cache.json"), "utf8")) as Record<string, Record<string, unknown>>;
+		expect(cache["/a.md"]?.k).toEqual({ choice: "licence", word: "licence", options: ["licence", "license"] });
+		for (const bad of [{ ...good, word: 3 }, { ...good, options: "licence" }, { ...good, options: ["a", 1] }]) {
+			const res = run(["--decide"], { input: JSON.stringify({ decisions: [bad] }) });
+			expect(res.status).toBe(2);
+			expect(JSON.parse(res.stdout)).toHaveProperty("error");
+		}
+	});
+
+	it("carries an answer over to an open question with the same word and options", () => {
+		const dir = vault();
+		const state = tempDir();
+		const path = join(dir, "essay.md");
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		const practise = first?.review?.filter(isQuestion).find((q) => q.message.startsWith("practice"));
+		// An answer saved under a key the note no longer has, as when another answer changed the sentence.
+		const moved = { path, key: "old-key", choice: "practice", word: "practise", options: ["practice", "practise"] };
+		const other = { path, key: "older-key", choice: "license", word: "licence", options: ["licence", "colour"] };
+		expect(run(["--decide"], { input: JSON.stringify({ decisions: [moved, other] }), state }).status).toBe(0);
+		writeFileSync(path, first?.output ?? "");
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		const left = second?.review?.filter(isQuestion) ?? [];
+		expect(left.map((q) => q.key)).not.toContain(practise?.key);
+		expect(second?.output).toContain("Please practice the speech");
+		// Options that differ don't match, so the licence question stays open.
+		expect(left.map((q) => q.message)).toEqual(["licence or license?"]);
+	});
+
+	it("setup without a key keeps the saved key for the same URL only", () => {
+		const state = tempDir();
+		const url = "https://api.example.com/v1";
+		run(["--setup", "--url", url, "--model", "small-1", "--key-stdin", "--json"], { input: "sk-secret\n", state });
+		const same = run(["--setup", "--url", url, "--model", "large-2", "--json"], { state });
+		expect(same.status).toBe(0);
+		const config = readFileSync(join(state, "config.toml"), "utf8");
+		expect(config).toContain("sk-secret");
+		expect(config).toContain("large-2");
+		const other = run(["--setup", "--url", "https://other.example.com/v1", "--model", "small-1", "--json"], { state });
+		expect(other.status).toBe(1);
+		expect(readFileSync(join(state, "config.toml"), "utf8")).toContain("large-2");
+	});
+
+	it("check-endpoint without a key uses the saved key for the saved URL", () => {
+		const state = tempDir();
+		const url = "https://api.example.com/v1";
+		run(["--setup", "--url", url, "--key-stdin", "--json"], { input: "sk-secret\n", state });
+		const keyed = run(["--check-endpoint", "--json", "--url", url], { state });
+		expect(keyed.status).toBe(0);
+		expect((JSON.parse(keyed.stdout) as EndpointCheck).models).toEqual(["small-1", "large-2"]);
+		expect(run(["--check-endpoint", "--json", "--url", "https://other.example.com/v1"], { state }).status).toBe(1);
+	});
+
 	it("doctor reports a missing tool", () => {
 		const report = JSON.parse(run(["--doctor", "--json"]).stdout) as DoctorReport;
 		const lt = report.tools.find((t) => t.name === "languagetool");

@@ -196,7 +196,9 @@ describe("RunController", () => {
 		expect(left.map((q) => q.key)).toEqual([practise.key]);
 		expect(text.slice(left[0]?.start, left[0]?.end)).toBe("practise");
 		expect(note(run, ESSAY)).toMatchObject({ busy: false, pendingKeys: [], written: sha256(text) });
-		expect(decided(state)).toEqual([{ path: io.fullPath(ESSAY), key: licence.key, choice: "license" }]);
+		expect(decided(state)).toEqual([{
+			path: io.fullPath(ESSAY), key: licence.key, choice: "license", word: "licence", options: ["licence", "license"],
+		}]);
 		expect(calls(state).at(-1)?.argv).toEqual(expect.arrayContaining(["--llm", "cached"]));
 	});
 
@@ -247,6 +249,34 @@ describe("RunController", () => {
 		await ctl.flush();
 		expect(note(run, ESSAY)).toMatchObject({ status: "changed", reason: "" });
 		expect(io.notes.get(ESSAY)).toContain("needed a license for");
+	});
+
+	it("sends each answer with the question's word and options", async () => {
+		const { io, state, ctl } = setup();
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		const practise = question(run, ESSAY, "practise");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "KEEP" });
+		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: { text: "rehearse" } });
+		await ctl.flush();
+		const full = io.fullPath(ESSAY);
+		expect(decided(state)).toEqual([
+			{ path: full, key: licence.key, choice: "KEEP", word: "licence", options: ["licence", "license"] },
+			{ path: full, key: practise.key, choice: { text: "rehearse" }, word: "practise", options: ["practice", "practise"] },
+		]);
+	});
+
+	it("accept without reviewing sends the word and options too", async () => {
+		const { io, state, ctl } = setup();
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		ctl.acceptSuggestions(run.id);
+		await ctl.flush();
+		const sent = decided(state).find((d) => d.path === io.fullPath(ESSAY));
+		expect(sent).toMatchObject({ choice: "licence", word: "licence", options: ["licence", "license"] });
+		for (const d of decided(state)) {
+			expect(typeof d.word).toBe("string");
+			expect(Array.isArray(d.options)).toBe(true);
+		}
 	});
 
 	it("accept without reviewing uses suggestions only", async () => {

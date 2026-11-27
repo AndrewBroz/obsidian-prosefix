@@ -5,7 +5,7 @@ import { type App, Modal, Notice } from "obsidian";
 import type ProsefixPlugin from "../main";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { OLLAMA_PICKS, ollamaInstalled, ollamaModels, pullModel } from "../prosefix/ollama";
-import { defaultModel, explainFailure, PROVIDERS, providerFor, type Provider } from "../prosefix/providers";
+import { defaultModel, explainFailure, PROVIDERS, providerFor, sameUrl, type Provider } from "../prosefix/providers";
 import { openApp } from "./commands";
 import { errorDetails, renderError } from "./errors";
 
@@ -138,7 +138,11 @@ export class ModelSetup {
 		}
 	}
 
-	/** The form for a hosted provider or Other: URL for Other, the key, then Test. */
+	/**
+	 * The form for a hosted provider or Other: URL for Other, the key, then Test. For the URL prosefix already uses,
+	 * prosefix reuses the saved key, so the key field stays hidden and the test runs at once: changing the model is
+	 * then one choice and Save.
+	 */
 	private showForm(p: Provider): void {
 		const body = this.body;
 		if (!body) return;
@@ -148,38 +152,75 @@ export class ModelSetup {
 			urlInput = field(body, "Server URL", "url", "https://example.com/v1");
 			if (providerFor(this.current.url)?.id === "other") urlInput.value = this.current.url ?? "";
 		}
+		const url = (): string => (urlInput ? urlInput.value.trim() : p.url);
+		const keyArea = body.createDiv();
 		if (p.keyUrl) {
-			const line = body.createEl("p", { text: `Create a key on ${p.name}'s website, then paste it here. ` });
+			const line = keyArea.createEl("p", { text: `Create a key on ${p.name}'s website, then paste it here. ` });
 			line.createEl("a", { text: `Open ${p.name}'s key page`, href: p.keyUrl });
 		}
-		const keyInput = field(body, p.needsKey ? "API key" : "API key (optional)", "password");
+		const keyInput = field(keyArea, p.needsKey ? "API key" : "API key (optional)", "password");
+		const savedNote = body.createEl("p", { cls: "prosefix-faint", text: "prosefix uses the key you saved before." });
+		// Set when the saved key was refused: the user must enter it again.
+		let refused = false;
+		const savedKey = (): boolean => !refused && sameUrl(url(), this.current.url);
+		const showKey = (): void => {
+			keyArea.toggle(!savedKey());
+			savedNote.toggle(savedKey());
+		};
+		showKey();
 		const test = body.createEl("button", { cls: "mod-cta", text: "Test" });
 		const result = body.createDiv();
 		// A changed URL or key needs a new test before it can be saved.
 		const clear = (): void => result.empty();
-		urlInput?.addEventListener("input", clear);
-		keyInput.addEventListener("input", clear);
-		test.addEventListener("click", () => {
-			void this.test(p, urlInput ? urlInput.value.trim() : p.url, keyInput, test, result);
+		urlInput?.addEventListener("input", () => {
+			clear();
+			showKey();
 		});
+		keyInput.addEventListener("input", clear);
+		const run = async (): Promise<void> => {
+			const usingSaved = savedKey();
+			const ok = await this.test(p, url(), usingSaved ? null : keyInput, test, result);
+			if (ok === false && usingSaved) {
+				refused = true;
+				showKey();
+				result.empty();
+				renderError(result, "The saved key didn't work. Enter the key again.");
+			}
+		};
+		test.addEventListener("click", () => void run());
+		if (savedKey()) void run();
 	}
 
-	private async test(p: Provider, url: string, keyInput: HTMLInputElement, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
+	/**
+	 * Tests the URL with the key typed in, or with the saved key when `keyInput` is null, then shows the models.
+	 * True when it worked, false when the server refused, null when prosefix failed or the screen moved on.
+	 */
+	private async test(
+		p: Provider, url: string, keyInput: HTMLInputElement | null, button: HTMLButtonElement, out: HTMLElement,
+	): Promise<boolean | null> {
 		out.empty();
-		const key = keyInput.value.trim();
-		if (!url) return renderError(out, "Enter the server URL first.");
-		if (p.needsKey && !key) return renderError(out, "Paste the key first.");
+		const key = keyInput?.value.trim() ?? "";
+		if (!url) {
+			renderError(out, "Enter the server URL first.");
+			return null;
+		}
+		if (keyInput && p.needsKey && !key) {
+			renderError(out, "Paste the key first.");
+			return null;
+		}
 		const generation = this.generation;
 		button.disabled = true;
 		out.createEl("p", { cls: "prosefix-faint", text: "Testing…" });
 		const check = await this.attempt(out, generation, (pf) => pf.checkEndpoint({ url, key: key || undefined }));
 		button.disabled = false;
-		if (!check) return;
+		if (!check) return null;
 		out.empty();
 		if (!check.ok) {
-			return renderError(out, explainFailure(p, check.error), check.error ?? undefined);
+			renderError(out, explainFailure(p, check.error), check.error ?? undefined);
+			return false;
 		}
-		this.showPicker(out, p, url, check.models, () => keyInput.value.trim(), check.latency_ms);
+		this.showPicker(out, p, url, check.models, () => keyInput?.value.trim() ?? "", check.latency_ms);
+		return true;
 	}
 
 	/**

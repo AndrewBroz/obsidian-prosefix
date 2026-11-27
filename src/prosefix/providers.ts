@@ -39,6 +39,11 @@ function normalize(url: string): string {
 	return url.trim().toLowerCase().replace(/\/+$/, "").replace("//127.0.0.1", "//localhost");
 }
 
+/** True when two URLs name the same server, ignoring case, a trailing slash and 127.0.0.1 for localhost. */
+export function sameUrl(a: string | null, b: string | null): boolean {
+	return !!a?.trim() && !!b?.trim() && normalize(a) === normalize(b);
+}
+
 /** The provider with this URL, Other for an unknown URL, or null for none. */
 export function providerFor(url: string | null): Provider | null {
 	if (!url?.trim()) return null;

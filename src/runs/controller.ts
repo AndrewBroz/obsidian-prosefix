@@ -34,7 +34,8 @@ function plainError(e: unknown): { message: string; details: string } {
 interface Batch {
 	runId: string;
 	path: string;
-	items: Array<{ answer: Answer; item: ReviewItem }>;
+	/** Each answer with its question and the question's word, taken when it was answered: a re-run replaces both. */
+	items: Array<{ answer: Answer; item: ReviewItem; word: string }>;
 	timer: number | null;
 }
 
@@ -273,7 +274,8 @@ export class RunController {
 		if (item) {
 			note.questions.splice(index, 1);
 			note.pendingKeys.push(a.key);
-			const items = [...(batch?.items ?? []), { answer: a, item }];
+			const word = note.text.slice(item.start, item.end);
+			const items = [...(batch?.items ?? []), { answer: a, item, word }];
 			this.batches.set(k, { runId, path: a.note, items, timer: batch?.timer ?? null });
 		} else {
 			// A second answer to a question that hasn't been sent yet replaces the first.
@@ -337,7 +339,9 @@ export class RunController {
 			const work = this.cacheWork.then(async () => {
 				const prosefix = await this.deps.prosefix();
 				const full = io.fullPath(note.path);
-				await prosefix.decide(batch.items.map(({ answer }) => ({ path: full, key: answer.key, choice: answer.choice })));
+				await prosefix.decide(batch.items.map(({ answer, item, word }) => ({
+					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
+				})));
 				const stdinText = io.openEditorText(note.path);
 				const lines: FileLine[] = [];
 				await prosefix.run(

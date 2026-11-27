@@ -81,6 +81,10 @@ export interface Decision {
 	path: string;
 	key: string;
 	choice: Choice;
+	/** The question's text at `start`:`end` in `output`. With `options`, it lets prosefix carry the answer over to
+	 * the same question under a new key, when another answer in the batch changed its sentence. */
+	word?: string;
+	options?: string[];
 }
 
 export interface DecideResult {
