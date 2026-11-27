@@ -1,0 +1,521 @@
+// Runs prosefix on notes and applies what it returns. It writes each note after a hash check, keeps snapshots for
+// undo, sends answers to `--decide` in batches and re-runs the note from the cache. The panel reads `runs` and
+// listens for "change".
+import { runArgs, type RunOptions } from "../prosefix/args";
+import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
+import { isQuestion, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
+import { sha256 } from "../text";
+import { openQuestions, type NoteState, type Run } from "./model";
+import type { NoteIO } from "./notes-io";
+import { newRunId, type RunStore } from "./store";
+
+export interface Answer {
+	note: string;
+	key: string;
+	choice: Choice;
+}
+
+/** The design keeps the last 10 runs. */
+const KEEP_RUNS = 10;
+/** Answers to one note within 500 ms of each other go in one batch. The design's choice: it hides the re-run time. */
+const BATCH_MS = 500;
+/**
+ * Changes that write no note are saved at most once a second. run.json is written whole, so saving after every
+ * note of a big folder would rewrite it hundreds of times. A write is saved at once, for its undo record.
+ */
+const SAVE_MS = 1000;
+/** The plugin's own reasons for a note's status. They are plain words already. */
+export const CONFLICT = "Changed during the run. Run again.";
+export const MISSING = "The note was moved or deleted during the run.";
+export const RESTORED = "Restored.";
+export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
+export const QUESTIONS_CHANGED = "Some questions changed. Run again to see them.";
+
+function plainError(e: unknown): NonNullable<Run["error"]> {
+	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details, kind: e.kind };
+	const details = e instanceof Error ? (e.stack ?? e.message) : String(e);
+	return { message: APPLY_FAILED, details };
+}
+
+/** Answers waiting to be sent for one note. Each keeps its question, to put back if sending fails. */
+interface Batch {
+	runId: string;
+	path: string;
+	/** Each answer with its question and the question's word, taken when it was answered: a re-run replaces both. */
+	items: Array<{ answer: Answer; item: ReviewItem; word: string }>;
+	timer: number | null;
+}
+
+/** Two runs may hold the same note, so a batch belongs to a run and a note. */
+function batchKey(runId: string, path: string): string {
+	return JSON.stringify([runId, path]);
+}
+
+/** Notes have no key, so a dismissed note is recognised by what it says and where. */
+function sameNote(a: ReviewItem, b: ReviewItem): boolean {
+	return a.pass === b.pass && a.check === b.check && a.message === b.message && a.line === b.line;
+}
+
+function newNote(path: string): NoteState {
+	return {
+		path, status: "unchanged", reason: "", changes: [], questions: [], notes: [], dismissed: [], text: "",
+		written: null, editedSinceWrite: false, hasSnapshot: false, busy: false, pendingKeys: [],
+	};
+}
+
+export class RunController {
+	/** Newest first. */
+	runs: Run[] = [];
+	private listeners = new Set<() => void>();
+	private aborts = new Map<string, AbortController>();
+	private batches = new Map<string, Batch>();
+	/** The re-run or restore in flight for each note, by batch key. Work on one note goes one at a time. */
+	private inFlight = new Map<string, Promise<void>>();
+	/** The last store write for each run. RunStore checks for a folder, then makes it, so writes go one at a time. */
+	private saves = new Map<string, Promise<void>>();
+	/** The timer of each run's waiting save, by run id. */
+	private dirty = new Map<string, { run: Run; timer: number }>();
+	/**
+	 * The last re-run's prosefix work. Re-runs call prosefix one at a time. prosefix's cache locks and merges, so
+	 * this isn't needed for correctness. It keeps "Accept without reviewing" on a big folder from starting
+	 * prosefix for every note at once.
+	 */
+	private cacheWork: Promise<unknown> = Promise.resolve();
+	private batchMs: number;
+	private saveMs: number;
+	/** Aborted by `destroy`. It stops re-runs in flight, and later calls do nothing. */
+	private unload = new AbortController();
+
+	constructor(
+		private deps: { io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number; saveMs?: number },
+	) {
+		this.batchMs = deps.batchMs ?? BATCH_MS;
+		this.saveMs = deps.saveMs ?? SAVE_MS;
+	}
+
+	on(event: "change", cb: () => void): () => void {
+		this.listeners.add(cb);
+		return () => this.off(event, cb);
+	}
+
+	off(_event: "change", cb: () => void): void {
+		this.listeners.delete(cb);
+	}
+
+	/**
+	 * For the plugin's unload: stops runs and re-runs, drops unsent answers, and makes later calls do nothing.
+	 * Waiting saves are written first. Nothing is saved after unload, so a reloaded plugin's files are never
+	 * overwritten.
+	 */
+	destroy(): void {
+		for (const { run } of [...this.dirty.values()]) {
+			// A run pruned meanwhile isn't saved, which would bring its folder back.
+			if (this.runs.includes(run)) this.saveRun(run).catch(() => undefined);
+		}
+		this.unload.abort();
+		for (const batch of this.batches.values()) if (batch.timer) window.clearTimeout(batch.timer);
+		this.batches.clear();
+		for (const abort of this.aborts.values()) abort.abort();
+	}
+
+	private emit(): void {
+		for (const cb of [...this.listeners]) cb();
+	}
+
+	/** Adds the saved runs. A run started while they load stays. */
+	async load(): Promise<void> {
+		const saved = await this.deps.store.loadRuns();
+		const ids = new Set(this.runs.map((r) => r.id));
+		this.runs = [...this.runs, ...saved.filter((r) => !ids.has(r.id))].slice(0, KEEP_RUNS);
+		this.emit();
+	}
+
+	private find(runId: string, path?: string): { run?: Run; note?: NoteState } {
+		const run = this.runs.find((r) => r.id === runId);
+		return { run, note: path === undefined ? undefined : run?.notes.find((n) => n.path === path) };
+	}
+
+	private persist(runId: string, write: () => Promise<void>): Promise<void> {
+		const next = (this.saves.get(runId) ?? Promise.resolve()).then(write);
+		this.saves.set(runId, next.catch(() => undefined));
+		return next;
+	}
+
+	/** Saves the run now. A waiting save is then not needed. After unload it saves nothing. */
+	private saveRun(run: Run): Promise<void> {
+		const waiting = this.dirty.get(run.id);
+		if (waiting) window.clearTimeout(waiting.timer);
+		this.dirty.delete(run.id);
+		if (this.unload.signal.aborted) return Promise.resolve();
+		return this.persist(run.id, () => this.deps.store.saveRun(run));
+	}
+
+	/**
+	 * Saves the run within `saveMs`, together with any other change in that time. A run pruned meanwhile isn't saved,
+	 * which would bring its folder back.
+	 */
+	private saveSoon(run: Run): void {
+		if (this.dirty.has(run.id) || this.unload.signal.aborted) return;
+		const timer = window.setTimeout(() => {
+			this.dirty.delete(run.id);
+			// A failed save is retried with the run's next save.
+			if (this.runs.includes(run)) this.saveRun(run).catch(() => undefined);
+		}, this.saveMs);
+		this.dirty.set(run.id, { run, timer });
+	}
+
+	/** A note open in an editor runs on stdin with the editor's text, so unsaved edits count. */
+	private target(path: string, stdinText: string | null): { paths: string[] } | { stdinFilename: string } {
+		const full = this.deps.io.fullPath(path);
+		return stdinText === null ? { paths: [full] } : { stdinFilename: full };
+	}
+
+	/** Resolves when the run ends. The panel follows its progress through "change". */
+	async start(target: { path: string; isFolder: boolean }, options: RunOptions): Promise<Run> {
+		const { io, store } = this.deps;
+		const run: Run = {
+			id: newRunId(), scope: target.path, isFolder: target.isFolder, started: Date.now(), options,
+			state: "running", total: target.isFolder ? io.listNotes(target.path).length : 1, done: 0, notes: [],
+			skipped: [], hasModel: false, error: null,
+		};
+		if (this.unload.signal.aborted) return { ...run, state: "cancelled" };
+		this.runs.unshift(run);
+		const abort = new AbortController();
+		this.aborts.set(run.id, abort);
+		this.emit();
+
+		// Lines arrive faster than notes are written, so they are applied one after another. A failure stops prosefix,
+		// skips the lines after it, and is the run's error.
+		let applying = Promise.resolve();
+		const failures: unknown[] = [];
+		let hasEndpoint = false;
+		try {
+			const prosefix = await this.deps.prosefix();
+			const stdinText = target.isFolder ? null : io.openEditorText(target.path);
+			const summary = await prosefix.run(
+				runArgs(options, this.target(target.path, stdinText)),
+				(line) => {
+					applying = applying
+						.then(() => (failures.length === 0 ? this.applyLine(run, line, stdinText) : undefined))
+						.catch((e: unknown) => {
+							failures.push(e);
+							abort.abort();
+						});
+				},
+				{ stdin: stdinText ?? undefined, signal: abort.signal },
+			);
+			await applying;
+			if (failures.length > 0) throw failures[0];
+			run.skipped = summary.skipped;
+			hasEndpoint = summary.endpoint !== null;
+			run.state = "done";
+		} catch (e) {
+			await applying;
+			const cause = failures[0] ?? e;
+			if (cause instanceof ProsefixError && cause.kind === "cancelled") {
+				run.state = "cancelled";
+			} else {
+				run.state = "failed";
+				run.error = plainError(cause);
+			}
+		} finally {
+			this.aborts.delete(run.id);
+		}
+		run.hasModel = hasEndpoint || openQuestions(run).some(({ item }) => item.suggestion != null);
+		this.runs.splice(KEEP_RUNS);
+		try {
+			await this.saveRun(run);
+			await store.prune(KEEP_RUNS);
+		} finally {
+			this.emit();
+		}
+		return run;
+	}
+
+	cancel(runId: string): void {
+		this.aborts.get(runId)?.abort();
+	}
+
+	private async applyLine(run: Run, line: FileLine, stdinText: string | null): Promise<void> {
+		const path = this.deps.io.vaultPath(line.path);
+		if (path !== null) {
+			let note = run.notes.find((n) => n.path === path);
+			if (!note) {
+				note = newNote(path);
+				run.notes.push(note);
+			}
+			const written = note.written;
+			await this.applyTo(run, note, line, stdinText, false);
+			run.done++;
+			if (note.written !== written) await this.saveRun(run);
+			else this.saveSoon(run);
+		} else {
+			run.done++;
+			this.saveSoon(run);
+		}
+		this.emit();
+	}
+
+	/**
+	 * Applies a file line to a note: writes a changed note and takes its questions and notes. On a re-run the new
+	 * changes add to the old ones.
+	 */
+	private async applyTo(run: Run, note: NoteState, line: FileLine, stdinText: string | null, rerun: boolean): Promise<void> {
+		delete note.details;
+		if (line.status === "error" || line.status === "skipped") {
+			Object.assign(note, { status: line.status, reason: line.reason, questions: [], notes: [], dismissed: [], text: "" });
+			return;
+		}
+		if (line.output === undefined || line.input_sha256 === undefined) {
+			throw new ProsefixError("bad-output", "A file line has no output.", JSON.stringify(line));
+		}
+		if (line.status === "changed") {
+			if (!(await this.write(run, note, line.output, line.input_sha256, stdinText))) return;
+			note.changes = rerun ? [...note.changes, ...(line.changes ?? [])] : (line.changes ?? []);
+		}
+		// A note the plugin has written stays changed, even when a re-run changes nothing more.
+		note.status = note.written === null ? line.status : "changed";
+		note.reason = line.reason;
+
+		const review = line.review ?? [];
+		// A question answered after the batch went out is still pending, so it must not come back.
+		note.questions = review.filter((r) => isQuestion(r) && !note.pendingKeys.includes(r.key ?? ""));
+		// Only questions read the text, for their words and sentence. run.json holds every note, so the text is kept only
+		// while the note has questions, open or waiting to be sent (a failed send puts them back).
+		note.text = note.questions.length > 0 || note.pendingKeys.length > 0 ? line.output : "";
+		const dismissed = note.dismissed.flatMap((i) => note.notes[i] ?? []);
+		note.notes = review.filter((r) => !isQuestion(r));
+		note.dismissed = note.notes.flatMap((n, i) => (dismissed.some((d) => sameNote(d, n)) ? [i] : []));
+	}
+
+	/**
+	 * Saves a snapshot of what prosefix read, unless the note has one, then writes `output` if the note still hashes
+	 * to `expectedSha`. Returns whether it wrote; otherwise the note is marked.
+	 */
+	private async write(run: Run, note: NoteState, output: string, expectedSha: string, stdinText: string | null): Promise<boolean> {
+		const { io, store } = this.deps;
+		const drop = (status: "conflict" | "error", reason: string): false => {
+			Object.assign(note, { status, reason, questions: [], notes: [], dismissed: [], text: "" });
+			return false;
+		};
+		if (!note.hasSnapshot) {
+			const read = stdinText ?? (await io.read(note.path).catch(() => null));
+			if (read === null) return drop("error", MISSING);
+			// Other text than prosefix read means the note changed since, and would be a wrong snapshot.
+			if (sha256(read) !== expectedSha) return drop("conflict", CONFLICT);
+			await this.persist(run.id, () => store.saveSnapshot(run.id, note.path, read));
+			note.hasSnapshot = true;
+		}
+		const result = await io.write(note.path, expectedSha, output);
+		if (result === "conflict") return drop("conflict", CONFLICT);
+		if (result === "missing") return drop("error", MISSING);
+		note.written = sha256(output);
+		return true;
+	}
+
+	/** Takes the question off the note at once and sends it with the note's next batch. */
+	answer(runId: string, a: Answer): void {
+		const { run, note } = this.find(runId, a.note);
+		if (!run || !note || this.unload.signal.aborted) return;
+		const k = batchKey(runId, a.note);
+		const batch = this.batches.get(k);
+		const index = note.questions.findIndex((q) => q.key === a.key);
+		const item = note.questions[index];
+		if (item) {
+			note.questions.splice(index, 1);
+			note.pendingKeys.push(a.key);
+			const word = note.text.slice(item.start, item.end);
+			const items = [...(batch?.items ?? []), { answer: a, item, word }];
+			this.batches.set(k, { runId, path: a.note, items, timer: batch?.timer ?? null });
+		} else {
+			// A second answer to a question that hasn't been sent yet replaces the first.
+			const queued = batch?.items.find((p) => p.answer.key === a.key);
+			if (!queued) return;
+			queued.answer = a;
+		}
+		this.schedule(k);
+		this.emit();
+	}
+
+	/** Sends the batch `batchMs` after the last answer. While the note is busy, the batch waits for it instead. */
+	private schedule(k: string): void {
+		const batch = this.batches.get(k);
+		if (!batch) return;
+		if (batch.timer) window.clearTimeout(batch.timer);
+		batch.timer = this.inFlight.has(k) ? null : window.setTimeout(() => this.send(k), this.batchMs);
+	}
+
+	private send(k: string): void {
+		const batch = this.batches.get(k);
+		if (!batch || this.inFlight.has(k) || this.unload.signal.aborted) return;
+		if (batch.timer) window.clearTimeout(batch.timer);
+		this.batches.delete(k);
+		void this.exclusive(k, () => this.reRun(batch));
+	}
+
+	/**
+	 * Runs `work` once nothing else is in flight for the note, then sends any answers that waited. With nothing in
+	 * flight it registers `work` before returning, so `flush` sees it.
+	 */
+	private async exclusive<T>(k: string, work: () => Promise<T>): Promise<T> {
+		for (let busy = this.inFlight.get(k); busy; busy = this.inFlight.get(k)) await busy;
+		const result = work();
+		const settled = result.then(() => undefined, () => undefined);
+		this.inFlight.set(k, settled.finally(() => {
+			this.inFlight.delete(k);
+			this.send(k);
+		}));
+		return result;
+	}
+
+	/** Sends the answers to `--decide`, then re-runs the note from the cache and writes the result. Never rejects. */
+	private async reRun(batch: Batch): Promise<void> {
+		const { run, note } = this.find(batch.runId, batch.path);
+		if (!run || !note) return;
+		const { io } = this.deps;
+		const keys = batch.items.map((p) => p.answer.key);
+		const unpend = (): void => {
+			note.pendingKeys = note.pendingKeys.filter((k) => !keys.includes(k));
+		};
+		// The note changed under an earlier re-run. Its questions are gone, and a re-run would write over the user's text.
+		if (note.status === "conflict") {
+			unpend();
+			this.emit();
+			return;
+		}
+		const written = note.written;
+		note.busy = true;
+		this.emit();
+		try {
+			const work = this.cacheWork.then(async () => {
+				const prosefix = await this.deps.prosefix();
+				const full = io.fullPath(note.path);
+				await prosefix.decide(batch.items.map(({ answer, item, word }) => ({
+					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
+				})));
+				const stdinText = io.openEditorText(note.path);
+				const lines: FileLine[] = [];
+				await prosefix.run(
+					runArgs(run.options, this.target(note.path, stdinText), "cached"),
+					(line) => lines.push(line),
+					{ stdin: stdinText ?? undefined, signal: this.unload.signal },
+				);
+				return { line: lines[0], stdinText };
+			});
+			this.cacheWork = work.catch(() => undefined);
+			const { line, stdinText } = await work;
+			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
+			unpend();
+			if (note.written !== null && line.input_sha256 !== undefined && line.input_sha256 !== note.written) {
+				note.editedSinceWrite = true;
+			}
+			await this.applyTo(run, note, line, stdinText, true);
+		} catch (e) {
+			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
+			// were answered may have moved their words; such a question is dropped, as its next answer would send the
+			// wrong word.
+			unpend();
+			const back = batch.items.filter(({ item, word }) =>
+				item.start === undefined || item.end === undefined || note.text.slice(item.start, item.end) === word);
+			note.questions = [...note.questions, ...back.map((p) => p.item)]
+				.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+			const { message, details } = plainError(e);
+			note.status = "error";
+			note.reason = back.length < batch.items.length ? QUESTIONS_CHANGED : message;
+			note.details = details;
+		} finally {
+			note.busy = false;
+			// A failed save is retried with the run's next save.
+			if (note.written !== written) await this.saveRun(run).catch(() => undefined);
+			else this.saveSoon(run);
+			this.emit();
+		}
+	}
+
+	/** Sends every open question that has a suggestion. Questions without one stay open. */
+	acceptSuggestions(runId: string): { sent: number; withoutSuggestion: number } {
+		const { run } = this.find(runId);
+		if (!run) return { sent: 0, withoutSuggestion: 0 };
+		let sent = 0;
+		for (const { note, item } of openQuestions(run)) {
+			if (item.suggestion == null || !item.key) continue;
+			this.answer(runId, { note: note.path, key: item.key, choice: item.suggestion });
+			sent++;
+		}
+		return { sent, withoutSuggestion: openQuestions(run).length };
+	}
+
+	dismissNote(runId: string, notePath: string, index: number): void {
+		const { run, note } = this.find(runId, notePath);
+		if (!run || !note?.notes[index] || note.dismissed.includes(index)) return;
+		note.dismissed.push(index);
+		this.saveSoon(run);
+		this.emit();
+	}
+
+	/** Sends pending batches now and waits until no re-run is in flight. For tests. */
+	async flush(): Promise<void> {
+		while (this.batches.size > 0 || this.inFlight.size > 0) {
+			for (const k of [...this.batches.keys()]) this.send(k);
+			await Promise.all(this.inFlight.values());
+		}
+	}
+
+	/** Restores every note the run wrote. A note edited since is a conflict, unless its path is in `force`. */
+	async undoRun(runId: string, force: string[] = []): Promise<{ restored: string[]; conflicts: string[] }> {
+		const restored: string[] = [];
+		const conflicts: string[] = [];
+		const { run } = this.find(runId);
+		if (!run) return { restored, conflicts };
+		for (const note of run.notes) {
+			const result = await this.restore(run, note, force.includes(note.path));
+			if (result === "restored") restored.push(note.path);
+			if (result === "conflict") conflicts.push(note.path);
+		}
+		await this.saveRun(run);
+		this.emit();
+		return { restored, conflicts };
+	}
+
+	async undoNote(runId: string, notePath: string, force = false): Promise<"restored" | "conflict" | "nothing"> {
+		const { run, note } = this.find(runId, notePath);
+		if (!run || !note) return "nothing";
+		const result = await this.restore(run, note, force);
+		await this.saveRun(run);
+		this.emit();
+		return result;
+	}
+
+	/**
+	 * Writes the snapshot back if the note still equals what the plugin wrote and has no edits a re-run wrote over,
+	 * or whatever it holds when `force`.
+	 * It waits for a re-run in flight, and drops answers not yet sent, which would apply to the restored text.
+	 */
+	private restore(run: Run, note: NoteState, force: boolean): Promise<"restored" | "conflict" | "nothing"> {
+		if (!note.hasSnapshot || note.written === null) return Promise.resolve("nothing");
+		const { io, store } = this.deps;
+		const k = batchKey(run.id, note.path);
+		return this.exclusive(k, async () => {
+			const snapshot = await store.readSnapshot(run.id, note.path);
+			if (snapshot === null || note.written === null) return "nothing";
+			if (note.editedSinceWrite && !force) return "conflict";
+			let expected = note.written;
+			if (force) {
+				const current = io.openEditorText(note.path) ?? (await io.read(note.path).catch(() => null));
+				if (current === null) return "nothing";
+				expected = sha256(current);
+			}
+			const result = await io.write(note.path, expected, snapshot);
+			if (result !== "written") return result === "conflict" ? "conflict" : "nothing";
+			const batch = this.batches.get(k);
+			if (batch?.timer) window.clearTimeout(batch.timer);
+			this.batches.delete(k);
+			Object.assign(note, {
+				status: "unchanged", reason: RESTORED, text: "", written: null, editedSinceWrite: false, changes: [],
+				questions: [], notes: [], dismissed: [], pendingKeys: [],
+			});
+			delete note.details;
+			return "restored";
+		});
+	}
+}

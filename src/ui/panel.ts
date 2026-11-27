@@ -1,0 +1,483 @@
+// The side panel. It shows the guided setup until prosefix is ready, then each run: what it changed, and its open
+// questions as cards to answer by mouse or keyboard.
+import { ItemView, MarkdownView, Notice, type WorkspaceLeaf } from "obsidian";
+import type ProsefixPlugin from "../main";
+import { MACOS_ONLY } from "../platform";
+import type { ProsefixErrorKind } from "../prosefix/cli";
+import type { Choice, ReviewItem } from "../prosefix/contract";
+import { appliedCount, lazyTarget, openQuestions, type NoteState, type Run } from "../runs/model";
+import { KEEP, MAX_KEYED, renderCard } from "./card";
+import { count, noteLabel, scopeLabel } from "./labels";
+import { plainReason } from "../plain-reasons";
+import { renderDetails, renderError } from "./errors";
+import { editorView, highlightRange } from "./highlight";
+import { EditChoiceModal, UndoConflictModal } from "./modals";
+import { ReviewAllModal } from "./review-all";
+import { SetupWizard } from "./setup";
+
+export const VIEW_TYPE = "prosefix-panel";
+
+export const LAZY_LABEL = "Accept without reviewing (may contain errors)";
+
+/**
+ * Run failures that mean setup is no longer complete, so the panel shows the guided setup again. A run checks
+ * prosefix before it starts, so these come only when prosefix goes away during the run.
+ */
+const SETUP_FAILURES = new Set<ProsefixErrorKind>(["not-found", "bad-location", "too-old"]);
+
+/** How long an answered card fades before the panel redraws without it. Matches the 120 ms transition in styles.css. */
+const LEAVE_MS = 120;
+
+/** Note statuses that get a line under the note's name. */
+const NOTE_STATUS: Partial<Record<NoteState["status"], string>> = {
+	conflict: "mod-error", error: "mod-error", skipped: "mod-muted",
+};
+
+interface CardRef {
+	run: Run;
+	note: NoteState;
+	item: ReviewItem;
+}
+
+/** A card's id. Obsidian file names can't contain "|", so the parts can't run together. */
+function cardId(run: Run, note: NoteState, item: ReviewItem): string {
+	return `${run.id}|${note.path}|${item.key ?? ""}`;
+}
+
+function canUndoNote(note: NoteState): boolean {
+	return note.hasSnapshot && note.written !== null;
+}
+
+export class ProsefixView extends ItemView {
+	private wizard: SetupWizard | null = null;
+	private showingRuns = false;
+	private frame: number | null = null;
+	/** The cards drawn last, by id. */
+	private cards = new Map<string, CardRef>();
+	/** The keyboard's card, and its place, for when that card goes. */
+	private current: string | null = null;
+	private currentIndex = 0;
+	/** Answered cards still fading out, and when the last fade ends. Redraws wait for it. */
+	private leaving = new Set<string>();
+	private fadeUntil = 0;
+	private fadeTimer: number | null = null;
+	/** Whether each fold the user touched is open, by id, so a re-render keeps it. */
+	private folds = new Map<string, boolean>();
+	/** Failed runs already looked at, so one failure brings setup back only once. */
+	private seenFailures = new Set<string>();
+
+	constructor(leaf: WorkspaceLeaf, private plugin: ProsefixPlugin) {
+		super(leaf);
+	}
+
+	getViewType(): string {
+		return VIEW_TYPE;
+	}
+
+	getDisplayText(): string {
+		return "prosefix";
+	}
+
+	override getIcon(): string {
+		return "spell-check";
+	}
+
+	protected override onOpen(): Promise<void> {
+		this.contentEl.addClass("prosefix-panel");
+		this.contentEl.tabIndex = 0;
+		this.registerDomEvent(this.contentEl, "keydown", (event) => this.onKey(event));
+		this.register(this.plugin.controller.on("change", () => this.schedule()));
+		if (this.plugin.supported) this.showSetup();
+		else this.contentEl.createEl("p", { cls: "prosefix-faint", text: MACOS_ONLY });
+		return Promise.resolve();
+	}
+
+	protected override onClose(): Promise<void> {
+		this.wizard?.destroy();
+		this.wizard = null;
+		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
+		if (this.fadeTimer !== null) window.clearTimeout(this.fadeTimer);
+		return Promise.resolve();
+	}
+
+	/** The guided setup. It goes straight on to the runs when nothing is missing. A wizard on screen checks again. */
+	showSetup(): void {
+		if (this.wizard) {
+			void this.wizard.render();
+			return;
+		}
+		this.showingRuns = false;
+		this.contentEl.empty();
+		const el = this.contentEl.createDiv();
+		el.createDiv({ cls: "prosefix-faint", text: "Checking prosefix…" });
+		this.wizard = new SetupWizard(this.plugin, el, () => this.showRuns());
+		void this.wizard.render();
+	}
+
+	private showRuns(): void {
+		this.wizard?.destroy();
+		this.wizard = null;
+		this.showingRuns = true;
+		for (const run of this.plugin.controller.runs) if (run.state === "failed") this.seenFailures.add(run.id);
+		this.render();
+	}
+
+	/** Changes come in bursts, one per note, so they are drawn once per frame, after any card has faded out. */
+	private schedule(): void {
+		if (this.frame !== null || this.fadeTimer !== null) return;
+		this.frame = window.requestAnimationFrame(() => {
+			this.frame = null;
+			if (!this.showingRuns) return;
+			const wait = this.fadeUntil - performance.now();
+			if (wait > 0) {
+				this.fadeTimer = window.setTimeout(() => {
+					this.fadeTimer = null;
+					this.schedule();
+				}, wait);
+				return;
+			}
+			const failed = this.plugin.controller.runs.filter((r) => r.state === "failed" && !this.seenFailures.has(r.id));
+			for (const run of failed) this.seenFailures.add(run.id);
+			if (failed.some((r) => r.error?.kind && SETUP_FAILURES.has(r.error.kind))) this.showSetup();
+			else this.render();
+		});
+	}
+
+	/**
+	 * Draws the runs again from the controller. Scroll position, folds and the current card survive. The panel's
+	 * modals hold their own state and act by ids, so a redraw under them loses nothing.
+	 */
+	private render(): void {
+		const el = this.contentEl;
+		const scroll = el.scrollTop;
+		// An answered card's button had focus. Focus goes back to the panel, so the keys keep working.
+		const hadFocus = el.contains(activeDocument.activeElement);
+		el.empty();
+		this.cards.clear();
+		this.leaving.clear();
+		const root = el.createDiv({ cls: "prosefix-runs" });
+		const [newest, ...older] = this.plugin.controller.runs;
+		if (!newest) {
+			root.createEl("p", {
+				cls: "prosefix-welcome",
+				text: "prosefix fixes spelling, style, typos and punctuation in your notes, and asks you about what it can't decide.",
+			});
+			this.renderFixButtons(root);
+		} else {
+			this.renderFixButtons(root);
+			this.renderRun(root.createDiv({ cls: "prosefix-run" }), newest, true);
+			this.renderFoot(root);
+			if (older.length > 0) {
+				root.createDiv({ cls: "prosefix-older-label", text: "Older runs" });
+				for (const run of older) this.renderOlder(root, run);
+			}
+		}
+		this.syncCurrent(false);
+		el.scrollTop = scroll;
+		if (hadFocus && !el.contains(activeDocument.activeElement)) el.focus({ preventScroll: true });
+	}
+
+	private renderFixButtons(root: HTMLElement): void {
+		const bar = root.createDiv({ cls: "prosefix-topbar" });
+		bar.createEl("button", { text: "Fix current note" }).addEventListener("click", () => {
+			const file = this.plugin.currentNote();
+			if (file) void this.plugin.fix({ path: file.path, isFolder: false });
+			else new Notice("Open a note first, then fix it.");
+		});
+		bar.createEl("button", { text: "Fix a folder…" }).addEventListener("click", () => this.plugin.chooseFolder());
+	}
+
+	/** A fold that remembers being opened or closed. */
+	private fold(parent: HTMLElement, id: string, cls: string, openByDefault: boolean): HTMLDetailsElement {
+		const details = parent.createEl("details", { cls });
+		details.open = this.folds.get(id) ?? openByDefault;
+		details.addEventListener("toggle", () => {
+			this.folds.set(id, details.open);
+			if (details.open) this.syncCurrent(false);
+		});
+		return details;
+	}
+
+	private renderOlder(root: HTMLElement, run: Run): void {
+		const details = this.fold(root, `run:${run.id}`, "prosefix-older", false);
+		const summary = details.createEl("summary");
+		summary.createSpan({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
+		const open = openQuestions(run).length;
+		if (open > 0) summary.createSpan({ cls: "prosefix-faint", text: count(open, "question", "questions") });
+		this.renderRun(details.createDiv({ cls: "prosefix-run" }), run, false);
+	}
+
+	private renderRun(el: HTMLElement, run: Run, isNewest: boolean): void {
+		if (isNewest) el.createDiv({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
+		this.renderStatus(el, run, isNewest);
+
+		const shown = run.notes.filter((n) =>
+			n.questions.length > 0 || NOTE_STATUS[n.status] || n.notes.some((_, i) => !n.dismissed.includes(i)),
+		);
+		for (const note of shown) this.renderNote(el, run, note);
+
+		if (run.state === "done" && openQuestions(run).length === 0) {
+			const all = appliedCount(run) > 0 ? "No questions. All changes applied." : "No questions.";
+			el.createDiv({ cls: "prosefix-empty", text: all });
+		}
+	}
+
+	/**
+	 * Progress and Cancel while running; then what was applied, Review all and Undo run. Missing tools are told only
+	 * on the newest run, as they are the same for every run.
+	 */
+	private renderStatus(el: HTMLElement, run: Run, isNewest: boolean): void {
+		const { controller } = this.plugin;
+		if (run.state === "running") {
+			const status = el.createDiv({ cls: "prosefix-run-status" });
+			const progress = run.isFolder ? `${run.done.toLocaleString()} of ${count(run.total, "note", "notes")}` : "Fixing…";
+			status.createSpan({ text: progress });
+			status.createEl("button", { cls: "prosefix-quiet", text: "Cancel" })
+				.addEventListener("click", () => controller.cancel(run.id));
+			const bar = el.createDiv({ cls: "prosefix-bar", attr: { role: "progressbar" } });
+			const share = run.total > 0 ? Math.min(1, run.done / run.total) : 0;
+			bar.createDiv().setCssProps({ width: `${Math.round(share * 100)}%` });
+			return;
+		}
+		if (run.state === "failed" && run.error) renderError(el, run.error.message, run.error.details);
+		if (run.state === "cancelled") {
+			const after = run.isFolder ? ` after ${run.done.toLocaleString()} of ${count(run.total, "note", "notes")}` : "";
+			el.createDiv({ cls: "prosefix-faint", text: `Cancelled${after}.` });
+		}
+		const applied = appliedCount(run);
+		const summary = applied > 0 ? `${count(applied, "change", "changes")} applied` : run.state === "done" ? "No changes needed" : "";
+		if (summary) {
+			const line = el.createDiv({ cls: "prosefix-applied" });
+			line.createSpan({ cls: "prosefix-check", text: "✓ " });
+			line.appendText(summary);
+		}
+		const actions = el.createDiv({ cls: "prosefix-run-actions" });
+		if (applied > 0) {
+			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
+				new ReviewAllModal(this.app, run, (path) => this.undoNote(run, path)).open();
+			});
+		}
+		if (run.notes.some(canUndoNote)) {
+			actions.createEl("button", { cls: "prosefix-quiet", text: "Undo run" })
+				.addEventListener("click", () => void this.undoRun(run));
+		}
+		if (isNewest && run.skipped.length > 0) {
+			const box = el.createDiv({ cls: "prosefix-faint" });
+			box.createDiv({ text: "Some fixes were skipped because a tool is missing. Settings shows what to install." });
+			renderDetails(box, run.skipped.map((s) => `${s.what}: ${s.why}`).join("\n"));
+		}
+	}
+
+	private renderNote(el: HTMLElement, run: Run, note: NoteState): void {
+		const group = el.createDiv({ cls: "prosefix-note" });
+		// A run on one note is titled with its name, and Undo run undoes it.
+		if (run.isFolder) {
+			const head = group.createDiv({ cls: "prosefix-note-head" });
+			const name = head.createEl("a", { cls: "prosefix-note-name", text: noteLabel(run, note.path), href: "#" });
+			name.addEventListener("click", (event) => {
+				event.preventDefault();
+				void this.openNote(note.path);
+			});
+			if (run.state !== "running" && canUndoNote(note)) {
+				head.createEl("button", { cls: "prosefix-quiet", text: "Undo this note" })
+					.addEventListener("click", () => void this.undoNote(run, note.path));
+			}
+		}
+		if (note.status === "skipped" || note.status === "error" || note.status === "conflict") {
+			const { message, details } = plainReason(note.status, note.reason);
+			const line = group.createDiv({ cls: `prosefix-note-status ${NOTE_STATUS[note.status] ?? ""}` });
+			line.createDiv({ text: message });
+			const more = details ?? note.details;
+			if (more) renderDetails(line, more);
+		}
+
+		for (const item of note.questions) {
+			const id = cardId(run, note, item);
+			this.cards.set(id, { run, note, item });
+			renderCard(group, note, item, { id }, {
+				pick: (choice) => this.answer(id, choice),
+				edit: () => this.edit(id),
+				open: () => {
+					this.setCurrent(id, false);
+					const { start, end } = item;
+					const span = start !== undefined && end !== undefined ? { start, end, text: note.text.slice(start, end) } : undefined;
+					void this.openNote(note.path, span);
+				},
+			});
+		}
+
+		const open = note.notes.flatMap((item, index) => (note.dismissed.includes(index) ? [] : [{ item, index }]));
+		if (open.length === 0) return;
+		const details = this.fold(group, `notes:${run.id}|${note.path}`, "prosefix-notes", false);
+		details.createEl("summary", { text: `Notes (${open.length})` });
+		for (const { item, index } of open) {
+			const row = details.createDiv({ cls: "prosefix-notes-row" });
+			row.createSpan({ cls: "prosefix-faint", text: `Line ${item.line}` });
+			row.createSpan({ cls: "prosefix-notes-text", text: item.message });
+			row.createEl("button", { cls: "prosefix-quiet prosefix-dismiss", text: "×", attr: { "aria-label": "Dismiss" } })
+				.addEventListener("click", () => this.plugin.controller.dismissNote(run.id, note.path, index));
+		}
+	}
+
+	/**
+	 * The key hints while any question is open, and the lazy button for the run lazyTarget picks. Without one it is
+	 * off, with the reason for the newest run with open questions.
+	 */
+	private renderFoot(root: HTMLElement): void {
+		const runs = this.plugin.controller.runs;
+		const asked = runs.find((r) => openQuestions(r).length > 0);
+		if (!asked) return;
+		const run = lazyTarget(runs);
+		const foot = root.createDiv({ cls: "prosefix-foot" });
+		const shown = run ?? asked;
+		if (shown !== runs[0]) foot.createDiv({ cls: "prosefix-faint", text: `For ${scopeLabel(shown, this.app.vault.getName())}` });
+		const button = foot.createEl("button", { cls: "prosefix-lazy", text: LAZY_LABEL });
+		if (run) {
+			button.addEventListener("click", () => this.plugin.acceptWithoutReview(run));
+		} else {
+			button.disabled = true;
+			if (asked.state !== "running") {
+				const text = asked.hasModel
+					? "No suggestions: the language model left these questions to you."
+					: "No suggestions: this run didn't use a language model.";
+				const why = foot.createDiv({ cls: "prosefix-faint", text });
+				why.id = `prosefix-no-model-${asked.id}`;
+				button.setAttr("aria-describedby", why.id);
+			}
+		}
+		foot.createDiv({ cls: "prosefix-hint", text: "Keys: 1–9 choose, K keep, E edit, J or ↓ next, ↑ previous." });
+	}
+
+	/** The cards the keyboard can reach, in order: not fading out, not inside a closed fold. */
+	private reachableCards(): HTMLElement[] {
+		return Array.from(this.contentEl.querySelectorAll<HTMLElement>(".prosefix-card"))
+			.filter((c) => !c.hasClass("is-leaving") && !c.closest("details:not([open])"));
+	}
+
+	/** Keeps the current card, or takes the one now at its place when it has gone. */
+	private syncCurrent(scroll: boolean): void {
+		const cards = this.reachableCards();
+		let index = cards.findIndex((c) => c.dataset.card === this.current);
+		if (index < 0) index = Math.min(this.currentIndex, cards.length - 1);
+		this.setCurrent(cards[index]?.dataset.card ?? null, scroll);
+	}
+
+	private setCurrent(id: string | null, scroll: boolean): void {
+		this.current = id;
+		const cards = this.reachableCards();
+		const index = cards.findIndex((c) => c.dataset.card === id);
+		if (index >= 0) this.currentIndex = index;
+		for (const card of Array.from(this.contentEl.querySelectorAll<HTMLElement>(".prosefix-card"))) {
+			const isCurrent = card.dataset.card === id;
+			card.toggleClass("is-current", isCurrent);
+			if (isCurrent && scroll) card.scrollIntoView({ block: "nearest" });
+		}
+	}
+
+	private onKey(event: KeyboardEvent): void {
+		// Shift is allowed: Czech and French layouts need it for digits.
+		if (!this.showingRuns || event.ctrlKey || event.metaKey || event.altKey) return;
+		const target = event.target as HTMLElement;
+		if (target.isContentEditable || target.closest("input, textarea, select")) return;
+		const cards = this.reachableCards();
+		const index = cards.findIndex((c) => c.dataset.card === this.current);
+		const id = cards[index]?.dataset.card;
+		const ref = id === undefined ? undefined : this.cards.get(id);
+		const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+		// The digit row by position, whatever the layout puts on it.
+		const digit = /^[1-9]$/.test(key) ? Number(key) : /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
+		if (key === "j" || key === "ArrowDown" || key === "ArrowUp") {
+			const step = key === "ArrowUp" ? -1 : 1;
+			const next = index < 0 ? 0 : Math.max(0, Math.min(cards.length - 1, index + step));
+			this.setCurrent(cards[next]?.dataset.card ?? null, true);
+		} else if (digit > 0) {
+			const option = ref?.item.options?.[digit - 1];
+			if (id === undefined || option === undefined || digit > MAX_KEYED) return;
+			this.answer(id, option);
+		} else if (key === "k" && id !== undefined) {
+			this.answer(id, KEEP);
+		} else if (key === "e" && id !== undefined) {
+			this.edit(id);
+		} else {
+			return;
+		}
+		event.preventDefault();
+	}
+
+	/** Sends the answer, moves the keyboard to the next card and fades the answered one out. */
+	private answer(id: string, choice: Choice): void {
+		const ref = this.cards.get(id);
+		if (!ref?.item.key || this.leaving.has(id)) return;
+		const cards = this.reachableCards();
+		const index = cards.findIndex((c) => c.dataset.card === id);
+		const next = cards[index + 1] ?? cards[index - 1];
+		this.leaving.add(id);
+		cards[index]?.addClass("is-leaving");
+		this.setCurrent(next?.dataset.card ?? null, true);
+		if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) this.fadeUntil = performance.now() + LEAVE_MS;
+		this.plugin.controller.answer(ref.run.id, { note: ref.note.path, key: ref.item.key ?? "", choice });
+	}
+
+	private edit(id: string): void {
+		const ref = this.cards.get(id);
+		if (!ref) return;
+		const { note, item } = ref;
+		const words = item.start !== undefined && item.end !== undefined ? note.text.slice(item.start, item.end) : "";
+		new EditChoiceModal(this.app, words, (text) => this.answer(id, { text })).open();
+	}
+
+	/**
+	 * Shows the note, in the tab that already has it if there is one. With a span, it marks the span when the editor
+	 * still holds its text there. The panel keeps the keyboard.
+	 */
+	private async openNote(path: string, span?: { start: number; end: number; text: string }): Promise<void> {
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) {
+			new Notice("That note was moved or deleted.");
+			return;
+		}
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType("markdown").find((l) => l.getViewState().state?.file === path);
+		if (leaf) await leaf.loadIfDeferred();
+		else {
+			leaf = workspace.getLeaf(false);
+			await leaf.openFile(file, { active: false });
+		}
+		await workspace.revealLeaf(leaf);
+		const view = leaf.view;
+		// Reading view has no editor to mark.
+		if (span && view instanceof MarkdownView && view.getMode() === "source") {
+			const doc = editorView(view).state.doc;
+			if (span.end <= doc.length && doc.sliceString(span.start, span.end) === span.text) {
+				highlightRange(view, span.start, span.end);
+			}
+		}
+		this.contentEl.focus({ preventScroll: true });
+	}
+
+	private async undoRun(run: Run): Promise<void> {
+		const { controller } = this.plugin;
+		const { restored, conflicts } = await controller.undoRun(run.id);
+		if (restored.length > 0) new Notice(`Restored ${count(restored.length, "note", "notes")}.`);
+		if (conflicts.length === 0) {
+			if (restored.length === 0) new Notice("Nothing to undo.");
+			return;
+		}
+		const force = await this.askForce(conflicts);
+		if (!force) return;
+		const again = await controller.undoRun(run.id, conflicts);
+		if (again.restored.length > 0) new Notice(`Restored ${count(again.restored.length, "note", "notes")}.`);
+	}
+
+	private async undoNote(run: Run, path: string): Promise<void> {
+		const { controller } = this.plugin;
+		let result = await controller.undoNote(run.id, path);
+		if (result === "conflict" && (await this.askForce([path]))) result = await controller.undoNote(run.id, path, true);
+		if (result === "restored") new Notice(`Restored ${noteLabel(run, path)}.`);
+	}
+
+	/** Lists the notes edited since the run. True when the user chose to restore them anyway. */
+	private askForce(paths: string[]): Promise<boolean> {
+		return new Promise((resolve) => new UndoConflictModal(this.app, paths, resolve).open());
+	}
+}

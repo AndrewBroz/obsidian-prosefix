@@ -1,0 +1,60 @@
+name: E2E tests
+
+# End-to-end tests in real Obsidian (wdio-obsidian-service), on manifest.json's minAppVersion and the latest release.
+# They run on macOS: the plugin runs prosefix only there, and shows a notice on other systems. The Obsidian downloads
+# are cached in .obsidian-cache, keyed on the versions under test.
+on:
+  push:
+    # Branches only: a version tag runs this suite through release.yml, which needs it before publishing.
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      # Actions are pinned to commit SHAs, as in release.yml.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # WebdriverIO runs under Node.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install and build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Type-check the e2e suite
+        run: npm run typecheck:e2e
+
+      # wdio.conf.mts prints the resolved Obsidian versions under CI; that line is the cache key.
+      - name: Get the Obsidian cache key
+        env:
+          CI: "true"
+        run: |
+          node wdio.conf.mts | grep 'obsidian-cache-key:' > obsidian-versions-lock.txt
+          cat obsidian-versions-lock.txt
+          # wdio.conf.mts may have created the cache directory; the restore below must find it absent.
+          rm -rf .obsidian-cache
+
+      - name: Cache Obsidian
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .obsidian-cache
+          key: obsidian-cache-${{ runner.os }}-${{ hashFiles('obsidian-versions-lock.txt') }}
+
+      - name: Run the e2e tests
+        env:
+          # Two Obsidians at a time fit the macOS runners (3 cores, 7 GB).
+          WDIO_MAX_INSTANCES: 2
+        run: npm run test:e2e

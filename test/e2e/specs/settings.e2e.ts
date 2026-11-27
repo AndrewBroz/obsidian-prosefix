@@ -1,0 +1,67 @@
+import { browser, expect } from "@wdio/globals";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { before, describe, it } from "mocha";
+
+import { captureConsole, consoleErrors, PLUGIN_ID, settle, useFakeProsefix } from "../helpers";
+
+type Tab = { id: string; containerEl: HTMLElement; update?(): void };
+type Settings = { open(): void; close(): void; openTabById(id: string): void; activeTab: Tab | null; pluginTabs: Tab[] };
+type Host = { setting: Settings; plugins: { plugins: Record<string, { supported: boolean }> } };
+
+// The settings tab renders every section, through getSettingDefinitions() on 1.13+ and display() before it.
+describe("Settings", function() {
+	before(async function() {
+		await captureConsole();
+	});
+
+	it("shows the language model and status sections", async function() {
+		const text = await browser.executeObsidian(async ({ app }, id) => {
+			const setting = (app as unknown as {
+				setting: { open(): void; openTabById(id: string): void; activeTab: { containerEl: HTMLElement } | null };
+			}).setting;
+			setting.open();
+			setting.openTabById(id);
+			// The status check runs prosefix, or finds it missing; either way the rows fill.
+			await new Promise((resolve) => window.setTimeout(resolve, 3000));
+			return setting.activeTab?.containerEl.innerText ?? "";
+		}, PLUGIN_ID);
+		for (const words of ["Language model", "Current model", "Change model", "Status", "prosefix and its tools", "Advanced"]) {
+			expect(text).toContain(words);
+		}
+		expect(text).not.toContain("Checking…");
+		await settle(200);
+		expect(await consoleErrors()).toEqual([]);
+	});
+
+	it("runs nothing off macOS", async function() {
+		const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+		await useFakeProsefix(state);
+		const text = await browser.executeObsidian(async ({ app }, id) => {
+			const host = app as unknown as Host;
+			const plugin = host.plugins.plugins[id];
+			if (!plugin) throw new Error("the plugin isn't loaded");
+			// Obsidian 1.13+ reads a tab's sections once, when the plugin adds it; update() reads them again.
+			const tab = host.setting.pluginTabs.find((t) => t.id === id);
+			plugin.supported = false;
+			tab?.update?.();
+			try {
+				host.setting.open();
+				host.setting.openTabById(id);
+				// Long enough for a status check to start prosefix, if one ran.
+				await new Promise((resolve) => window.setTimeout(resolve, 1000));
+				return host.setting.activeTab?.containerEl.innerText ?? "";
+			} finally {
+				host.setting.close();
+				plugin.supported = true;
+				tab?.update?.();
+			}
+		}, PLUGIN_ID);
+		expect(text).toContain("prosefix supports macOS only for now.");
+		expect(text).not.toContain("Change model");
+		expect(existsSync(path.join(state, "calls.log"))).toBe(false);
+		await settle(200);
+		expect(await consoleErrors()).toEqual([]);
+	});
+});

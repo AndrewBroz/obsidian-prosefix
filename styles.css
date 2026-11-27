@@ -1,0 +1,633 @@
+/* prosefix. Every class starts with prosefix-, and colours come from Obsidian's CSS variables. */
+
+/* Errors: the message, then stderr and exit codes behind "Show details". */
+.prosefix-error {
+	color: var(--text-error);
+	margin: var(--size-4-1) 0;
+}
+
+.prosefix-details summary {
+	color: var(--text-muted);
+	cursor: var(--cursor);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-details pre {
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
+	user-select: text;
+	max-height: 12em;
+	overflow: auto;
+}
+
+.prosefix-faint {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-faint-link {
+	display: inline-block;
+	margin-top: var(--size-4-2);
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-faint-link:hover {
+	color: var(--text-muted);
+}
+
+/* A command to paste into Terminal, with Copy on its right. */
+.prosefix-command {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-1) var(--size-4-1) var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background-color: var(--background-secondary);
+}
+
+.prosefix-command code {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+	user-select: text;
+	background: none;
+}
+
+/* The guided setup: one step per screen. */
+.prosefix-setup {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-1);
+}
+
+.prosefix-setup h3 {
+	margin: var(--size-4-1) 0 0;
+}
+
+.prosefix-setup > .prosefix-command,
+.prosefix-setup > div:not(.prosefix-faint):not(.prosefix-waiting) {
+	align-self: stretch;
+}
+
+.prosefix-waiting {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-pulse {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+	animation: prosefix-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes prosefix-pulse {
+	50% {
+		opacity: 0.3;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.prosefix-pulse {
+		animation: none;
+	}
+}
+
+/* Choosing the language model. */
+.prosefix-providers {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-3);
+}
+
+button.prosefix-provider {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: flex-start;
+	gap: var(--size-2-1);
+	height: auto;
+	padding: var(--size-4-2);
+	text-align: start;
+	white-space: normal;
+}
+
+button.prosefix-provider.is-selected {
+	box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+.prosefix-provider-name {
+	font-weight: var(--font-semibold);
+}
+
+.prosefix-provider-blurb {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-model-body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.prosefix-model-body p {
+	margin: 0;
+}
+
+.prosefix-model-body > div {
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.prosefix-field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	align-self: stretch;
+}
+
+.prosefix-field > span {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.prosefix-actions {
+	display: flex;
+	gap: var(--size-4-2);
+}
+
+.prosefix-picks {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+}
+
+.prosefix-pick {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+}
+
+.prosefix-pick-name {
+	font-family: var(--font-monospace);
+}
+
+.prosefix-progress {
+	align-self: stretch;
+	width: 100%;
+	accent-color: var(--interactive-accent);
+}
+
+/* The status list in settings. */
+.prosefix-status {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-1);
+}
+
+.prosefix-status-row {
+	display: flex;
+	gap: var(--size-4-2);
+	color: var(--text-normal);
+}
+
+.prosefix-status-body {
+	flex: 1;
+	min-width: 0;
+}
+
+.prosefix-status-mark.mod-ok {
+	color: var(--text-success);
+}
+
+.prosefix-status-mark.mod-missing {
+	color: var(--text-error);
+}
+
+/* The panel: a copy-editor's margin beside the note. Cards have no fill; the current one does. */
+.prosefix-panel {
+	background-color: var(--background-secondary);
+	font-family: var(--font-interface);
+}
+
+.prosefix-panel:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: -2px;
+}
+
+.prosefix-runs {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.prosefix-welcome {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.prosefix-topbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.prosefix-welcome + .prosefix-topbar {
+	border-bottom: none;
+}
+
+.prosefix-topbar button {
+	font-size: var(--font-ui-small);
+}
+
+/* Quiet text buttons: Keep, Edit…, Review all, Undo run, Cancel. */
+button.prosefix-quiet {
+	height: auto;
+	padding: var(--size-2-1) var(--size-2-3);
+	border-radius: var(--radius-s);
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+button.prosefix-quiet:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.prosefix-run {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.prosefix-run-title {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-medium);
+	overflow-wrap: anywhere;
+}
+
+.prosefix-run-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2) var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-applied {
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-check {
+	color: var(--color-green);
+}
+
+/* Review all and Undo run. The first button's text lines up with the text above it. */
+.prosefix-run-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+	margin: calc(-1 * var(--size-2-2)) 0 0 calc(-1 * var(--size-2-3));
+}
+
+.prosefix-run-actions:empty {
+	display: none;
+}
+
+.prosefix-bar {
+	height: 2px;
+	background-color: var(--background-modifier-border);
+	border-radius: 1px;
+	overflow: hidden;
+}
+
+.prosefix-bar > div {
+	height: 100%;
+	background-color: var(--interactive-accent);
+	transition: width 200ms ease-out;
+}
+
+.prosefix-empty {
+	padding: var(--size-4-3) 0;
+	color: var(--text-muted);
+}
+
+/* A note's group: its name, its status, its cards, then its notes. */
+.prosefix-note {
+	display: flex;
+	flex-direction: column;
+	margin-top: var(--size-4-2);
+}
+
+.prosefix-note-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-2-2);
+}
+
+.prosefix-note-name {
+	flex: 1;
+	min-width: 0;
+	color: var(--text-normal);
+	font-weight: var(--font-medium);
+	overflow-wrap: anywhere;
+	text-decoration: none;
+}
+
+.prosefix-note-name:hover {
+	color: var(--text-accent);
+	text-decoration: underline;
+}
+
+.prosefix-note-status {
+	font-size: var(--font-ui-small);
+	padding-bottom: var(--size-2-2);
+}
+
+.prosefix-note-status.mod-error {
+	color: var(--color-red);
+}
+
+.prosefix-note-status.mod-muted {
+	color: var(--text-muted);
+}
+
+.prosefix-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-3);
+	padding: var(--size-4-3);
+	border-left: 2px solid transparent;
+	border-radius: var(--radius-m);
+	cursor: var(--cursor);
+	transition: opacity 120ms ease-out;
+}
+
+.prosefix-card + .prosefix-card {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.prosefix-card.is-current {
+	background-color: var(--background-primary);
+	border-left-color: var(--interactive-accent);
+}
+
+/* The hairline does not run into the current card's fill. */
+.prosefix-card.is-current + .prosefix-card,
+.prosefix-card + .prosefix-card.is-current {
+	border-top-color: transparent;
+}
+
+.prosefix-card.is-leaving {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.prosefix-card-meta {
+	display: flex;
+	gap: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-card-busy {
+	color: var(--text-faint);
+}
+
+.prosefix-card.is-busy .prosefix-excerpt,
+.prosefix-card.is-busy .prosefix-answers {
+	opacity: 0.6;
+}
+
+.prosefix-card-question {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+}
+
+/* The sentence, set like the note itself. */
+.prosefix-excerpt {
+	font-family: var(--font-text);
+	font-size: calc(var(--font-text-size) * 0.95);
+	line-height: 1.55;
+	color: var(--text-normal);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+/* Newer Obsidian names the highlight colour --highlight-background; older versions use --text-highlight-bg. */
+.prosefix-excerpt mark,
+.prosefix-highlight {
+	background-color: var(--highlight-background, var(--text-highlight-bg));
+	border-bottom: 1px solid var(--interactive-accent);
+	color: inherit;
+}
+
+/* The rule that settles the question. Most people answering aren't editors, so it reads as body text. */
+.prosefix-card-explain {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	line-height: var(--line-height-normal);
+}
+
+.prosefix-card-suggestion {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+/* Options, Keep and Edit… share one wrapping row. */
+.prosefix-answers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2);
+	margin-top: var(--size-2-1);
+}
+
+/* Tight padding on the buttons keeps two short options and both quiet buttons on one line in a 300px sidebar. */
+.prosefix-answers button.prosefix-quiet {
+	padding: var(--size-2-1) var(--size-2-2);
+}
+
+button.prosefix-option {
+	gap: var(--size-2-3);
+	padding: var(--size-2-2) var(--size-4-2);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-small);
+}
+
+button.prosefix-option.mod-suggested,
+button.prosefix-quiet.mod-suggested {
+	box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+/* The rules above replace Obsidian's focus ring, so it is put back, around the accent outline when there is one. */
+button.prosefix-option:focus-visible,
+button.prosefix-quiet:focus-visible {
+	box-shadow: 0 0 0 3px var(--background-modifier-border-focus);
+}
+
+button.prosefix-option.mod-suggested:focus-visible,
+button.prosefix-quiet.mod-suggested:focus-visible {
+	box-shadow: 0 0 0 1px var(--interactive-accent), 0 0 0 3px var(--background-modifier-border-focus);
+}
+
+.prosefix-key {
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Notes: review items without options, folded under the note. */
+.prosefix-notes {
+	padding: var(--size-2-3) var(--size-4-3) 0;
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-notes summary {
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+.prosefix-notes-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2) 0;
+}
+
+.prosefix-notes-row > .prosefix-faint {
+	flex: none;
+}
+
+.prosefix-notes-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.prosefix-foot {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-3);
+	margin-top: var(--size-4-3);
+	padding-top: var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+button.prosefix-lazy {
+	width: 100%;
+	height: auto;
+	padding: var(--size-4-1) var(--size-4-2);
+	white-space: normal;
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-hint {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-older-label {
+	margin-top: var(--size-4-4);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-older > summary {
+	padding: var(--size-2-3) 0;
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+.prosefix-older > summary > .prosefix-faint {
+	margin-inline-start: var(--size-4-2);
+}
+
+.prosefix-older > summary .prosefix-run-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-normal);
+}
+
+.prosefix-older > .prosefix-run {
+	padding: var(--size-2-3) 0 var(--size-4-3) var(--size-4-3);
+}
+
+/* Review all. */
+.prosefix-review-note + .prosefix-review-note {
+	margin-top: var(--size-4-4);
+}
+
+.prosefix-changes {
+	margin: 0;
+	padding-inline-start: 0;
+	list-style: none;
+}
+
+.prosefix-changes li {
+	padding: var(--size-2-3) 0;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.prosefix-change {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	font-family: var(--font-text);
+}
+
+.prosefix-change del {
+	color: var(--text-muted);
+}
+
+.prosefix-change ins {
+	text-decoration: none;
+	background-color: var(--highlight-background, var(--text-highlight-bg));
+}
+
+.prosefix-tag {
+	margin-inline-end: var(--size-4-2);
+	color: var(--text-accent);
+}
+
+.prosefix-edit-input {
+	width: 100%;
+}
+
+.prosefix-conflicts {
+	font-family: var(--font-interface);
+	user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.prosefix-card,
+	.prosefix-bar > div {
+		transition: none;
+	}
+}

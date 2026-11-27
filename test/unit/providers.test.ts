@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { defaultModel, explainFailure, OTHER, PROVIDERS, providerFor, sameUrl, type Provider } from "../../src/prosefix/providers";
+
+describe("PROVIDERS", () => {
+	it("lists the five providers in order", () => {
+		expect(PROVIDERS.map((p) => p.id)).toEqual(["ollama", "openai", "anthropic", "openrouter", "other"]);
+	});
+
+	it("needs a key for the hosted providers only", () => {
+		expect(PROVIDERS.filter((p) => p.needsKey).map((p) => p.id)).toEqual(["openai", "anthropic", "openrouter"]);
+	});
+});
+
+describe("providerFor", () => {
+	it("matches URLs with and without a trailing slash", () => {
+		expect(providerFor("https://api.anthropic.com/v1")?.id).toBe("anthropic");
+		expect(providerFor("https://api.anthropic.com/v1/")?.id).toBe("anthropic");
+		expect(providerFor("https://api.openai.com/v1/")?.id).toBe("openai");
+		expect(providerFor("https://openrouter.ai/api/v1")?.id).toBe("openrouter");
+		expect(providerFor("http://localhost:11434/v1")?.id).toBe("ollama");
+	});
+
+	it("treats 127.0.0.1 as localhost", () => {
+		expect(providerFor("http://127.0.0.1:11434/v1/")?.id).toBe("ollama");
+	});
+
+	it("gives Other for any other URL", () => {
+		expect(providerFor("http://example.test:8080/v1")?.id).toBe("other");
+	});
+
+	it("gives null for no URL", () => {
+		expect(providerFor(null)).toBeNull();
+		expect(providerFor("")).toBeNull();
+	});
+});
+
+describe("defaultModel", () => {
+	it("prefers a listed match over the first model", () => {
+		expect(defaultModel("anthropic", ["claude-opus-4-1", "claude-haiku-4-5", "claude-haiku-3"])).toBe("claude-haiku-4-5");
+		expect(defaultModel("openai", ["gpt-4o", "o3", "gpt-5-mini"])).toBe("gpt-5-mini");
+		expect(defaultModel("ollama", ["mistral:7b", "gemma3:4b"])).toBe("gemma3:4b");
+	});
+
+	it("falls back to the first model", () => {
+		expect(defaultModel("openai", ["a", "b"])).toBe("a");
+		expect(defaultModel("other", ["x", "y"])).toBe("x");
+	});
+
+	it("gives null for no models", () => {
+		expect(defaultModel("openai", [])).toBeNull();
+	});
+});
+
+describe("explainFailure", () => {
+	const byId = (id: Provider["id"]): Provider => PROVIDERS.find((p) => p.id === id) ?? OTHER;
+
+	it("says the key didn't work when the server refused it", () => {
+		expect(explainFailure(byId("openai"), "The server refused the key.")).toBe("The key didn't work. Check it, then try again.");
+		expect(explainFailure(byId("anthropic"), "HTTP 401 Unauthorized")).toBe("The key didn't work. Check it, then try again.");
+		expect(explainFailure(OTHER, "403 Forbidden")).toBe("The key didn't work. Check it, then try again.");
+	});
+
+	it("says the provider couldn't be reached otherwise", () => {
+		expect(explainFailure(byId("openrouter"), "Connection refused [Errno 61]")).toBe(
+			"Couldn't reach OpenRouter. Check the internet connection, then try again.",
+		);
+		expect(explainFailure(OTHER, null)).toBe("Couldn't reach the language model. Check the URL, then try again.");
+	});
+
+	it("asks to check Ollama is running", () => {
+		expect(explainFailure(byId("ollama"), "Could not connect.")).toBe("Ollama didn't answer. Check that it is running, then try again.");
+	});
+});
+
+describe("sameUrl", () => {
+	it("ignores case, a trailing slash and 127.0.0.1 for localhost", () => {
+		expect(sameUrl("https://api.anthropic.com/v1/", "https://API.anthropic.com/v1")).toBe(true);
+		expect(sameUrl("http://127.0.0.1:11434/v1", "http://localhost:11434/v1/")).toBe(true);
+	});
+
+	it("is false for other servers or no URL", () => {
+		expect(sameUrl("https://api.openai.com/v1", "https://openrouter.ai/api/v1")).toBe(false);
+		expect(sameUrl("https://api.openai.com/v1", null)).toBe(false);
+		expect(sameUrl("", "")).toBe(false);
+	});
+});

@@ -1,0 +1,40 @@
+{
+  "original": "The note says teh team should review the licence terms.\n",
+  "output": "The note says the team should review the licence terms.\n",
+  "changes": [
+    {
+      "id": "s1",
+      "pass": "proofix",
+      "check": "Typos",
+      "start": 14,
+      "end": 17,
+      "line": 1,
+      "before": "teh",
+      "after": "the",
+      "reason": "teh is a misspelling of the",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "licence or license?",
+      "start": 41,
+      "end": 48,
+      "options": [
+        "licence",
+        "license"
+      ],
+      "suggestion": "KEEP",
+      "confidence": 0.8,
+      "reason": "already correct",
+      "key": "c4e8a2f6b0d1957e3a8c6b24",
+      "explain": "In British English, ‘licence’ is the noun (a driving licence) and ‘license’ is the verb (licensed to sell)."
+    }
+  ]
+}

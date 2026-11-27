@@ -1,0 +1,79 @@
+{
+  "original": "The committee reviewed the color scheme on Tuesday.\nThe launch 🎉 needed a license for the new typeface.\nEveryone will recieve the final draft on Friday.\nPlease practise the speech before the review.\n",
+  "output": "The committee reviewed the colour scheme on Tuesday.\nThe launch 🎉 needed a license for the new typeface.\nEveryone will receive the final draft on Friday.\nPlease practise the speech before the review.\n",
+  "changes": [
+    {
+      "id": "s1",
+      "pass": "stylefix",
+      "check": "Spelling.Variant",
+      "start": 27,
+      "end": 32,
+      "line": 1,
+      "before": "color",
+      "after": "colour",
+      "reason": "color is a variant spelling of colour",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "s2",
+      "pass": "stylefix",
+      "check": "Spelling.Typo",
+      "start": 119,
+      "end": 126,
+      "line": 3,
+      "before": "recieve",
+      "after": "receive",
+      "reason": "recieve is a misspelling of receive",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 2,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "licence or license?",
+      "start": 76,
+      "end": 83,
+      "options": [
+        "licence",
+        "license"
+      ],
+      "suggestion": "licence",
+      "confidence": 0.62,
+      "reason": "noun sense",
+      "key": "3b9e0c1d2a4f5e6a7b8c9d0e",
+      "explain": "In British English, ‘licence’ is the noun (a driving licence) and ‘license’ is the verb (licensed to sell)."
+    },
+    {
+      "pass": "stylefix",
+      "line": 4,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "practice or practise?",
+      "start": 162,
+      "end": 170,
+      "options": [
+        "practice",
+        "practise"
+      ],
+      "suggestion": null,
+      "confidence": null,
+      "reason": "",
+      "key": "7a1d4c8e2b6f9a0c3e5d7b91",
+      "explain": "In British English, ‘practice’ is the noun (a doctor’s practice) and ‘practise’ is the verb (practise the speech)."
+    },
+    {
+      "pass": "proofix",
+      "line": 3,
+      "kind": "alert",
+      "check": "PASSIVE_VOICE",
+      "message": "Consider a more direct phrasing."
+    }
+  ]
+}

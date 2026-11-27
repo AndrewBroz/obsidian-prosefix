@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import {
+	DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
+	validateControl, writeControl,
+	type LocalSettings, type LocalStorage, type Settings,
+} from "../../src/settings";
+
+function fakeStorage(initial: Record<string, unknown> = {}): LocalStorage & { data: Record<string, unknown> } {
+	const data = { ...initial };
+	return {
+		data,
+		loadLocalStorage: (key) => data[key] ?? null,
+		saveLocalStorage: (key, value) => {
+			if (value === null) delete data[key];
+			else data[key] = value;
+		},
+	};
+}
+
+const local: LocalSettings = { prosefixPath: "", extraPath: "", extraEnv: "" };
+
+describe("loadLocal", () => {
+	it("fills defaults when nothing is stored", () => {
+		expect(loadLocal(fakeStorage())).toEqual({ prosefixPath: "", extraPath: "", extraEnv: "" });
+	});
+
+	it("reads each value from its own key", () => {
+		const storage = fakeStorage({
+			[LOCAL_KEYS.prosefixPath]: "/opt/x/prosefix",
+			[LOCAL_KEYS.extraPath]: "/a:/b",
+			[LOCAL_KEYS.extraEnv]: "K=v",
+		});
+		expect(loadLocal(storage)).toEqual({ prosefixPath: "/opt/x/prosefix", extraPath: "/a:/b", extraEnv: "K=v" });
+	});
+
+	it("ignores values that are not strings", () => {
+		expect(loadLocal(fakeStorage({ [LOCAL_KEYS.extraPath]: 5 })).extraPath).toBe("");
+	});
+
+	it("round-trips through saveLocal", () => {
+		const storage = fakeStorage();
+		const saved = { prosefixPath: "/p", extraPath: "/e", extraEnv: "A=1" };
+		saveLocal(storage, saved);
+		expect(loadLocal(storage)).toEqual(saved);
+		expect(storage.data[LOCAL_KEYS.extraEnv]).toBe("A=1");
+	});
+});
+
+describe("mergeSettings", () => {
+	it("returns the defaults for nothing saved", () => {
+		expect(mergeSettings(null)).toEqual(DEFAULT_SETTINGS);
+		expect(mergeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
+	});
+
+	it("drops unknown keys and fills missing ones", () => {
+		const merged = mergeSettings({ english: "uk", old: 1 });
+		expect(merged).toEqual({ ...DEFAULT_SETTINGS, english: "uk" });
+		expect("old" in merged).toBe(false);
+	});
+
+	it("keeps valid saved values", () => {
+		const saved: Settings = {
+			english: "us", style: "ap", model: "cached", showRunDialog: false, skip: ["typos"], jobs: 4, timeout: 30,
+			modelSkipped: true,
+		};
+		expect(mergeSettings(saved)).toEqual(saved);
+	});
+
+	it("falls back to the default for a value of the wrong kind", () => {
+		const merged = mergeSettings({ english: "fr", skip: "typos", jobs: "4", showRunDialog: 1, timeout: -2, modelSkipped: "yes" });
+		expect(merged).toEqual(DEFAULT_SETTINGS);
+	});
+
+	it("does not share the default skip list", () => {
+		mergeSettings({}).skip.push("x");
+		expect(DEFAULT_SETTINGS.skip).toEqual([]);
+	});
+});
+
+describe("controls", () => {
+	it("reads and writes plain settings", () => {
+		const settings = mergeSettings({});
+		writeControl(settings, local, "english", "uk");
+		expect(readControl(settings, local, "english")).toBe("uk");
+	});
+
+	it("shows skip as comma-separated text and parses it back", () => {
+		const settings = mergeSettings({});
+		writeControl(settings, local, "skip", " typos, commas ,,");
+		expect(settings.skip).toEqual(["typos", "commas"]);
+		expect(readControl(settings, local, "skip")).toBe("typos, commas");
+	});
+
+	it("shows blank for no jobs or timeout", () => {
+		const settings = mergeSettings({});
+		expect(readControl(settings, local, "jobs")).toBe("");
+		writeControl(settings, local, "jobs", "3");
+		writeControl(settings, local, "timeout", "12.5");
+		expect(settings.jobs).toBe(3);
+		expect(settings.timeout).toBe(12.5);
+		writeControl(settings, local, "jobs", " ");
+		expect(settings.jobs).toBeNull();
+	});
+
+	it("reads and writes per-device settings into the local object", () => {
+		const settings = mergeSettings({});
+		const here = { ...local };
+		writeControl(settings, here, "extraEnv", "A=1");
+		expect(here.extraEnv).toBe("A=1");
+		expect(readControl(settings, here, "extraEnv")).toBe("A=1");
+	});
+
+	it("validates skip names against the tiers", () => {
+		expect(validateControl("skip", "typos, commas")).toBeUndefined();
+		expect(validateControl("skip", "")).toBeUndefined();
+		expect(validateControl("skip", "typos, nope")).toMatch(/nope/);
+	});
+
+	it("validates jobs and timeout", () => {
+		expect(validateControl("jobs", "")).toBeUndefined();
+		expect(validateControl("jobs", "4")).toBeUndefined();
+		expect(validateControl("jobs", "0")).toBeDefined();
+		expect(validateControl("jobs", "2.5")).toBeDefined();
+		expect(validateControl("timeout", "30.5")).toBeUndefined();
+		expect(validateControl("timeout", "-1")).toBeDefined();
+		expect(validateControl("timeout", "abc")).toBeDefined();
+	});
+
+	it("validates the extra environment lines", () => {
+		expect(validateControl("extraEnv", "A=1\n# note\n\nB=2")).toBeUndefined();
+		expect(validateControl("extraEnv", "A=1\nbroken")).toMatch(/broken/);
+	});
+});
+
+describe("rememberRunChoices", () => {
+	it("makes the run dialog's choices the defaults and stops asking", () => {
+		const settings: Settings = { ...DEFAULT_SETTINGS, skip: ["typos"], jobs: 4 };
+		const options = { ...runOptions(settings), english: "uk" as const, style: "oxford" as const, model: "none" as const };
+		rememberRunChoices(settings, options);
+		expect(settings).toEqual({
+			...DEFAULT_SETTINGS, skip: ["typos"], jobs: 4, english: "uk", style: "oxford", model: "none", showRunDialog: false,
+		});
+		expect(runOptions(settings)).toEqual(options);
+	});
+});
