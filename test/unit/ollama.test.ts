@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ollamaInstalled, ollamaModels, pullModel } from "../../src/prosefix/ollama";
+import { OLLAMA_API, OLLAMA_URL, ollamaInstalled, ollamaModels, pullModel } from "../../src/prosefix/ollama";
 
 let server: Server | null = null;
 
@@ -43,6 +43,14 @@ function stream(res: ServerResponse, lines: object[]): void {
 	next();
 }
 
+describe("OLLAMA_API", () => {
+	it("is Ollama's port on 127.0.0.1, which Ollama listens on, not localhost", () => {
+		const api = new URL(OLLAMA_API);
+		expect(api.hostname).toBe("127.0.0.1");
+		expect(api.port).toBe(new URL(OLLAMA_URL).port);
+	});
+});
+
 describe("ollamaModels", () => {
 	it("sorts newest first", async () => {
 		const base = await serve((req, res) => {
@@ -67,6 +75,19 @@ describe("ollamaModels", () => {
 		server = null;
 		expect(await ollamaModels(base)).toBeNull();
 	});
+});
+
+describe("ollamaModels when the server stalls", () => {
+	it("returns null when the answer stops after the headers", async () => {
+		const base = await serve((req, res) => {
+			res.writeHead(200, { "Content-Type": "application/json" });
+			res.write("{\"models\": [");
+		});
+		const started = Date.now();
+		expect(await ollamaModels(base)).toBeNull();
+		expect(Date.now() - started).toBeLessThan(4000);
+		server?.closeAllConnections();
+	}, 6000);
 });
 
 describe("pullModel", () => {

@@ -66,3 +66,17 @@ export function defaultModel(provider: Provider["id"], models: string[]): string
 	}
 	return models[0] ?? null;
 }
+
+/** Words in an endpoint error that mean the key was refused, as servers and prosefix phrase it. */
+const KEY_REFUSED = /\bkey\b|unauthori[sz]ed|forbidden|\b40[13]\b|authenticat/i;
+
+/**
+ * A failed endpoint check in plain words, with what to do. prosefix's own error goes behind "Show details",
+ * since it can be technical.
+ */
+export function explainFailure(provider: Provider, error: string | null): string {
+	if (error && KEY_REFUSED.test(error) && provider.id !== "ollama") return "The key didn't work. Check it, then try again.";
+	if (provider.id === "ollama") return "Ollama didn't answer. Check that it is running, then try again.";
+	if (provider.id === "other") return "Couldn't reach the language model. Check the URL, then try again.";
+	return `Couldn't reach ${provider.name}. Check the internet connection, then try again.`;
+}

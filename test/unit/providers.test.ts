@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultModel, PROVIDERS, providerFor } from "../../src/prosefix/providers";
+import { defaultModel, explainFailure, OTHER, PROVIDERS, providerFor, type Provider } from "../../src/prosefix/providers";
 
 describe("PROVIDERS", () => {
 	it("lists the five providers in order", () => {
@@ -48,5 +48,26 @@ describe("defaultModel", () => {
 
 	it("gives null for no models", () => {
 		expect(defaultModel("openai", [])).toBeNull();
+	});
+});
+
+describe("explainFailure", () => {
+	const byId = (id: Provider["id"]): Provider => PROVIDERS.find((p) => p.id === id) ?? OTHER;
+
+	it("says the key didn't work when the server refused it", () => {
+		expect(explainFailure(byId("openai"), "The server refused the key.")).toBe("The key didn't work. Check it, then try again.");
+		expect(explainFailure(byId("anthropic"), "HTTP 401 Unauthorized")).toBe("The key didn't work. Check it, then try again.");
+		expect(explainFailure(OTHER, "403 Forbidden")).toBe("The key didn't work. Check it, then try again.");
+	});
+
+	it("says the provider couldn't be reached otherwise", () => {
+		expect(explainFailure(byId("openrouter"), "Connection refused [Errno 61]")).toBe(
+			"Couldn't reach OpenRouter. Check the internet connection, then try again.",
+		);
+		expect(explainFailure(OTHER, null)).toBe("Couldn't reach the language model. Check the URL, then try again.");
+	});
+
+	it("asks to check Ollama is running", () => {
+		expect(explainFailure(byId("ollama"), "Could not connect.")).toBe("Ollama didn't answer. Check that it is running, then try again.");
 	});
 });

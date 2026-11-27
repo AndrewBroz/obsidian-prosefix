@@ -1,33 +1,22 @@
 // The guided setup, one step per screen, and the status list in settings. A step that waits on a Terminal
 // command checks by itself and moves on when the command has finished.
-import { dirname } from "node:path";
 import type ProsefixPlugin from "../main";
 import { ProsefixError } from "../prosefix/cli";
 import type { DoctorReport } from "../prosefix/contract";
 import { MIN_VERSION, versionAtLeast } from "../prosefix/locate";
-import { nextStep, type SetupState, type SetupStep } from "../setup-steps";
+import {
+	BREW_INSTALL, PROSEFIX_INSTALL, PROSEFIX_UPGRADE, screenFor, upgradeCommand, withBrew, type Screen, type SetupCheck,
+} from "../setup-steps";
 import { openApp, renderCommand } from "./commands";
-import { errorDetails, renderError } from "./errors";
+import { errorDetails, renderDetails, renderError } from "./errors";
 import { ModelSetup } from "./model-setup";
 
-/** Homebrew's official install command, from brew.sh. */
-export const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
-export const PROSEFIX_INSTALL = "brew install andrewbroz/tap/prosefix";
-export const PROSEFIX_UPGRADE = "brew upgrade prosefix";
 
 /**
  * A step waiting on a command checks every 3 seconds: soon enough to feel automatic, and each check only looks
  * for two files and runs prosefix once it is there.
  */
 const POLL_MS = 3000;
-
-export interface SetupCheck extends SetupState {
-	/** Where brew is, so commands work in a Terminal that doesn't have Homebrew on its PATH yet. */
-	brewPath: string | null;
-	/** The prosefix executable found, or null. */
-	prosefixPath: string | null;
-	error: ProsefixError | null;
-}
 
 function asProsefixError(e: unknown): ProsefixError {
 	return e instanceof ProsefixError ? e : new ProsefixError("failed", "prosefix failed.", errorDetails(e));
@@ -56,21 +45,6 @@ export async function checkSetup(plugin: ProsefixPlugin): Promise<SetupCheck> {
 	return check;
 }
 
-/**
- * A command that starts with `brew`, using brew's full path when it is known. Right after Homebrew installs on
- * Apple silicon, Terminal doesn't find `brew` by name until the user edits a shell file, which this avoids.
- */
-function withBrew(command: string, brewPath: string | null): string {
-	return brewPath ? command.replace(/^brew /, `${brewPath} `) : command;
-}
-
-/** Homebrew links its programs next to brew. A prosefix anywhere else came from uv. */
-function upgradeCommand(check: SetupCheck): string {
-	const brewDir = check.brewPath ? dirname(check.brewPath) : null;
-	const fromBrew = brewDir !== null && check.prosefixPath !== null && dirname(check.prosefixPath) === brewDir;
-	return fromBrew ? withBrew(PROSEFIX_UPGRADE, check.brewPath) : "uv tool upgrade prosefix";
-}
-
 /** Display names for the tools prosefix reports. Unknown tools keep prosefix's name. */
 const TOOL_NAMES: Record<string, string> = { vale: "Vale", languagetool: "LanguageTool", typos: "typos" };
 
@@ -86,8 +60,13 @@ function statusRow(list: HTMLElement, ok: boolean, label: string): HTMLElement {
 	return body;
 }
 
-/** ✓ or ✗ for prosefix, each of its tools and the language model, with what to do for each ✗. */
-export function renderStatus(el: HTMLElement, report: DoctorReport | null, error?: ProsefixError): void {
+/**
+ * ✓ or ✗ for prosefix, each of its tools and the language model, with what to do for each ✗. `upgrade` is the
+ * command that updates this prosefix (see upgradeCommand).
+ */
+export function renderStatus(
+	el: HTMLElement, report: DoctorReport | null, error?: ProsefixError, upgrade = PROSEFIX_UPGRADE,
+): void {
 	el.empty();
 	const list = el.createDiv({ cls: "prosefix-status" });
 	if (!report) {
@@ -101,7 +80,7 @@ export function renderStatus(el: HTMLElement, report: DoctorReport | null, error
 			renderError(body, "Nothing is at the prosefix location set under Advanced. Fix it there, or clear it to find prosefix automatically.", error.details);
 		} else if (error?.kind === "too-old") {
 			body.createDiv({ text: `${error.message} Paste this command into Terminal to update it.` });
-			renderCommand(body, PROSEFIX_UPGRADE);
+			renderCommand(body, upgrade);
 		} else if (error) {
 			renderError(body, "prosefix couldn't report its setup. Check again in a moment.", error.details || error.message);
 		}
@@ -113,7 +92,9 @@ export function renderStatus(el: HTMLElement, report: DoctorReport | null, error
 		const name = TOOL_NAMES[tool.name] ?? tool.name;
 		const body = statusRow(list, tool.found, tool.found && tool.version ? `${name} ${tool.version}` : name);
 		if (tool.found) continue;
-		body.createDiv({ cls: "prosefix-faint", text: `Without it, prosefix skips: ${tool.adds}.` });
+		body.createDiv({ cls: "prosefix-faint", text: "Some fixes are skipped without it." });
+		// `adds` names prosefix's passes, which the default UI leaves out.
+		renderDetails(body, `Skipped: ${tool.adds}`);
 		renderCommand(body, tool.fix);
 	}
 
@@ -135,8 +116,6 @@ export function renderStatus(el: HTMLElement, report: DoctorReport | null, error
 	}
 }
 
-type Screen = SetupStep | "location" | "error";
-
 /** Screens that wait on a Terminal command, and so check by themselves. */
 const WAITING: Screen[] = ["brew", "prosefix", "upgrade"];
 /** The numbered steps. Updating takes the place of installing prosefix. */
@@ -144,13 +123,6 @@ const ORDER: Screen[] = ["brew", "prosefix", "model"];
 
 function stepIndex(screen: Screen): number {
 	return screen === "upgrade" || screen === "location" ? 1 : ORDER.indexOf(screen);
-}
-
-function screenFor(check: SetupCheck): Screen {
-	const step = nextStep(check);
-	if ((step === "brew" || step === "prosefix") && check.error?.kind === "bad-location") return "location";
-	if ((step === "model" || step === "ready") && check.error) return "error";
-	return step;
 }
 
 export class SetupWizard {

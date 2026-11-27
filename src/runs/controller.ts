@@ -2,7 +2,7 @@
 // undo, sends answers to `--decide` in batches and re-runs the note from the cache. The panel reads `runs` and
 // listens for "change".
 import { runArgs, type RunOptions } from "../prosefix/args";
-import { ProsefixError, type Prosefix } from "../prosefix/cli";
+import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
 import { sha256 } from "../text";
 import { openQuestions, type NoteState, type Run } from "./model";
@@ -23,17 +23,9 @@ const CONFLICT = "Changed during the run. Run again.";
 const MISSING = "The note was moved or deleted during the run.";
 const RESTORED = "Restored.";
 
-const MESSAGES: Record<ProsefixError["kind"], string> = {
-	"not-found": "prosefix isn't installed, or the plugin can't find it.",
-	"bad-location": "The prosefix location set under Advanced in settings is wrong. Fix it, or clear it.",
-	"too-old": "This plugin needs a newer prosefix. Open the panel to update it.",
-	failed: "prosefix stopped with an error.",
-	"bad-output": "prosefix sent something the plugin doesn't understand. It may need an update.",
-	cancelled: "The run was cancelled.",
-};
 
 function plainError(e: unknown): { message: string; details: string } {
-	if (e instanceof ProsefixError) return { message: MESSAGES[e.kind], details: e.details };
+	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details };
 	const details = e instanceof Error ? (e.stack ?? e.message) : String(e);
 	return { message: "Applying prosefix's results failed. Run again.", details };
 }

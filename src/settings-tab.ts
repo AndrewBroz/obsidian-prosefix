@@ -6,9 +6,10 @@ import {
 } from "obsidian";
 import type ProsefixPlugin from "./main";
 import { providerFor } from "./prosefix/providers";
+import { upgradeCommand, type SetupCheck } from "./setup-steps";
 import { readControl, validateControl, writeControl, type ControlKey } from "./settings";
 import { ModelModal } from "./ui/model-setup";
-import { checkSetup, renderStatus, type SetupCheck } from "./ui/setup";
+import { checkSetup, renderStatus } from "./ui/setup";
 
 type Item = NonNullable<SettingDefinitionGroup["items"]>[number];
 /** Takes the tab so the language model and status sections can reach the plugin and re-render. */
@@ -99,7 +100,7 @@ const status: Section = (tab) => {
 	const list: Render = (setting) => {
 		setting.addButton((b) => b.setButtonText("Check again").onClick(() => tab.refresh()));
 		return tab.watch((check) => {
-			if (check) renderStatus(setting.descEl, check.doctor, check.error ?? undefined);
+			if (check) renderStatus(setting.descEl, check.doctor, check.error ?? undefined, upgradeCommand(check));
 			else setting.descEl.setText("Checking…");
 		});
 	};

@@ -7,6 +7,11 @@ import { request } from "node:http";
 import { findExecutable, MAC_DIRS } from "./locate";
 
 export const OLLAMA_URL = "http://localhost:11434";
+/**
+ * Where the plugin's own requests go. Ollama listens on 127.0.0.1 only, and `localhost` can resolve to ::1 first
+ * on macOS; Node 18, in older Obsidian installers, doesn't then try 127.0.0.1.
+ */
+export const OLLAMA_API = "http://127.0.0.1:11434";
 export const OLLAMA_APP = "/Applications/Ollama.app";
 
 export interface OllamaModel {
@@ -21,7 +26,7 @@ export interface PullProgress {
 	total?: number;
 }
 
-/** A list request that takes longer than 2 s means Ollama isn't answering. */
+/** A list request silent for 2 s means Ollama isn't answering. */
 const LIST_TIMEOUT_MS = 2000;
 
 export async function ollamaInstalled(app = OLLAMA_APP, dirs = MAC_DIRS): Promise<boolean> {
@@ -34,7 +39,7 @@ export async function ollamaInstalled(app = OLLAMA_APP, dirs = MAC_DIRS): Promis
 }
 
 /** The installed models, newest first, or null when Ollama isn't running. */
-export function ollamaModels(base = OLLAMA_URL): Promise<OllamaModel[] | null> {
+export function ollamaModels(base = OLLAMA_API): Promise<OllamaModel[] | null> {
 	return new Promise((resolve) => {
 		const req = request(`${base}/api/tags`, { timeout: LIST_TIMEOUT_MS }, (res) => {
 			let text = "";
@@ -56,6 +61,9 @@ export function ollamaModels(base = OLLAMA_URL): Promise<OllamaModel[] | null> {
 		});
 		req.on("timeout", () => req.destroy());
 		req.on("error", () => resolve(null));
+		// A request destroyed after the headers came, such as by the timeout, ends here. After a good answer
+		// the promise is already settled and this does nothing.
+		req.on("close", () => resolve(null));
 		req.end();
 	});
 }
@@ -65,7 +73,7 @@ export function pullModel(
 	name: string,
 	onProgress: (p: PullProgress) => void,
 	signal?: AbortSignal,
-	base = OLLAMA_URL,
+	base = OLLAMA_API,
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const cancelled = (): Error => new Error("The download was cancelled.");
@@ -115,6 +123,7 @@ export function pullModel(
 			res.on("error", (e) => finish(e));
 		});
 		req.on("error", (e) => finish(e));
+		req.on("close", () => finish(new Error("The download stopped before it finished.")));
 		req.end(JSON.stringify({ model: name }));
 	});
 }

@@ -3,9 +3,9 @@
 // The API key lives only in its input element. It goes to prosefix on stdin and is never stored or logged.
 import { type App, Modal, Notice } from "obsidian";
 import type ProsefixPlugin from "../main";
-import type { Prosefix } from "../prosefix/cli";
+import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { OLLAMA_PICKS, ollamaInstalled, ollamaModels, pullModel } from "../prosefix/ollama";
-import { defaultModel, PROVIDERS, providerFor, type Provider } from "../prosefix/providers";
+import { defaultModel, explainFailure, PROVIDERS, providerFor, type Provider } from "../prosefix/providers";
 import { openApp } from "./commands";
 import { errorDetails, renderError } from "./errors";
 
@@ -28,11 +28,6 @@ function field(parent: HTMLElement, label: string, type: string, placeholder = "
 	const wrap = parent.createEl("label", { cls: "prosefix-field" });
 	wrap.createSpan({ text: label });
 	return wrap.createEl("input", { type, attr: { placeholder, spellcheck: "false", autocomplete: "off" } });
-}
-
-/** prosefix's error as a sentence followed by what to do. */
-function failure(error: string | null, todo: string): string {
-	return error ? `${error.trim().replace(/\.?$/, ".")} ${todo}` : `There was no answer. ${todo}`;
 }
 
 /** A response time in words: "120 ms" or "1.4 s". */
@@ -136,7 +131,8 @@ export class ModelSetup {
 		} catch (e) {
 			if (this.isCurrent(generation)) {
 				out.empty();
-				renderError(out, "prosefix stopped with an error. Try again in a moment.", errorDetails(e));
+				const message = e instanceof ProsefixError ? PLAIN_MESSAGES[e.kind] : PLAIN_MESSAGES.failed;
+				renderError(out, message, errorDetails(e));
 			}
 			return null;
 		}
@@ -181,7 +177,7 @@ export class ModelSetup {
 		if (!check) return;
 		out.empty();
 		if (!check.ok) {
-			return renderError(out, failure(check.error, p.needsKey ? "Check the key, then test again." : "Check the URL and the key, then test again."));
+			return renderError(out, explainFailure(p, check.error), check.error ?? undefined);
 		}
 		this.showPicker(out, p, url, check.models, () => keyInput.value.trim(), check.latency_ms);
 	}
@@ -213,13 +209,13 @@ export class ModelSetup {
 		const result = out.createDiv();
 		if (withTest) {
 			const test = actions.createEl("button", { text: "Test" });
-			test.addEventListener("click", () => void this.testModel(url, model(), test, result));
+			test.addEventListener("click", () => void this.testModel(p, url, model(), test, result));
 		}
 		const save = actions.createEl("button", { cls: "mod-cta", text: "Save" });
-		save.addEventListener("click", () => void this.save(url, model(), key(), save, result));
+		save.addEventListener("click", () => void this.save(p, url, model(), key(), save, result));
 	}
 
-	private async testModel(url: string, model: string, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
+	private async testModel(p: Provider, url: string, model: string, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
 		const generation = this.generation;
 		button.disabled = true;
 		out.empty();
@@ -228,12 +224,12 @@ export class ModelSetup {
 		button.disabled = false;
 		if (!check) return;
 		out.empty();
-		if (!check.ok) return renderError(out, failure(check.error, "Check that Ollama is running, then test again."));
+		if (!check.ok) return renderError(out, explainFailure(p, check.error), check.error ?? undefined);
 		const time = check.latency_ms === null ? "" : ` It answered in ${seconds(check.latency_ms)}.`;
 		out.createEl("p", { cls: "prosefix-faint", text: `It works.${time}` });
 	}
 
-	private async save(url: string, model: string, key: string, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
+	private async save(p: Provider, url: string, model: string, key: string, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
 		out.empty();
 		if (!model) return renderError(out, "Choose a model first.");
 		const generation = this.generation;
@@ -243,7 +239,7 @@ export class ModelSetup {
 		button.disabled = false;
 		if (!result) return;
 		out.empty();
-		if (!result.ok) return renderError(out, failure(result.error, "Test again, then save."));
+		if (!result.ok) return renderError(out, explainFailure(p, result.error), result.error ?? undefined);
 		this.plugin.settings.modelSkipped = false;
 		await this.plugin.saveSettings();
 		new Notice(`prosefix will use ${result.model}.`);
@@ -346,9 +342,13 @@ export class ModelSetup {
 		const controller = new AbortController();
 		this.pull = controller;
 		cancel.addEventListener("click", () => controller.abort());
+		// A model downloads in layers, each with its own total. Only the largest is shown, so the small ones that
+		// follow it don't reset the bar.
+		let largest = 0;
 		try {
 			await pullModel(model, (p) => {
-				if (!p.total) return;
+				if (!p.total || p.total < largest) return;
+				largest = p.total;
 				const done = p.completed ?? 0;
 				bar.max = p.total;
 				bar.value = done;
