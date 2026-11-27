@@ -1,10 +1,12 @@
 import { browser, expect } from "@wdio/globals";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { after, afterEach, before, describe, it } from "mocha";
 
-import { byText, captureConsole, consoleErrors, PLUGIN_ID, runCommand, setLocal, settle, useFakeProsefix } from "../helpers";
+import {
+	byText, captureConsole, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, runCommand, setLocal, settle, useFakeProsefix,
+} from "../helpers";
 
 // The guided setup in the panel and the status in settings, against the fake prosefix. The tests follow one user
 // through setup, so they run in order.
@@ -18,9 +20,25 @@ interface Call {
 	stdin: string;
 }
 
+type Host = {
+	plugins: { plugins: Record<string, { fix(target: { path: string; isFolder: boolean }): Promise<void>; controller: { runs: unknown[] } }> };
+};
+
+/** The plugin remembers prosefix's version until the executable changes, so a new fake version needs a touch. */
+function touchFake() {
+	const now = new Date();
+	utimesSync(FAKE_PROSEFIX, now, now);
+}
+
+/** How many runs the plugin holds. */
+async function runCount(): Promise<number> {
+	return browser.executeObsidian(({ app }, id) => (app as unknown as Host).plugins.plugins[id]?.controller.runs.length ?? 0, PLUGIN_ID);
+}
+
 describe("Setup", function() {
 	const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
-	let saved: { home?: string; path?: string } = {};
+	/** HOME and PATH as they were, or null until `before` has read them. */
+	let saved: { home?: string; path?: string } | null = null;
 
 	before(async function() {
 		await captureConsole();
@@ -35,9 +53,13 @@ describe("Setup", function() {
 	});
 
 	after(async function() {
+		if (!saved) return;
+		// Assigning undefined to process.env stores the string "undefined", so a variable that was unset is deleted.
 		await browser.execute((saved) => {
-			process.env.HOME = saved.home;
-			process.env.PATH = saved.path;
+			if (saved.home === undefined) delete process.env.HOME;
+			else process.env.HOME = saved.home;
+			if (saved.path === undefined) delete process.env.PATH;
+			else process.env.PATH = saved.path;
 		}, saved);
 	});
 
@@ -111,5 +133,25 @@ describe("Setup", function() {
 		const config = path.join(state, "config.toml");
 		expect(existsSync(config)).toBe(true);
 		expect(readFileSync(config, "utf8")).toContain('model = "small-1"');
+	});
+
+	it("offers a reinstall when prosefix can't report its version, and starts no run", async function() {
+		await useFakeProsefix(state, { FAKE_PROSEFIX_VERSION: "unknown" });
+		touchFake();
+		const before = await runCount();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts/essay.md", isFolder: false });
+		}, PLUGIN_ID);
+		await expect(browser.$(`${PANEL} h3`)).toHaveText("Reinstall prosefix", { wait: 10_000 });
+		// The fake isn't next to brew, so the command is uv's.
+		await expect(browser.$(`${PANEL} .prosefix-command code`)).toHaveText("uv tool install --reinstall prosefix");
+		// The details are folded, so their text is read from the DOM.
+		expect(await browser.$(`${PANEL} details pre`).getProperty("textContent")).toContain("prosefix unknown");
+		expect(await runCount()).toBe(before);
+
+		// Once it reports a version again, the step moves on by itself.
+		await useFakeProsefix(state);
+		touchFake();
+		await browser.$(`${PANEL} .prosefix-runs`).waitForExist({ timeout: 10_000 });
 	});
 });

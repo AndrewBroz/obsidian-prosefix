@@ -62,8 +62,9 @@ npm run test:e2e -- --spec test/e2e/specs/plugin.e2e.ts
 - A stray `./data.json` (git-ignored) would replace the fixture vault's plugin settings, so the suite refuses to run.
 - Specs never run the real prosefix. `useFakeProsefix(stateDir, env)` in `test/e2e/helpers.ts` points the plugin at
   `test/fixtures/fake-prosefix/prosefix`, which serves `notes/<name>.json` for any note of that name. Its state
-  (`calls.log` with each call's argv and stdin, the answer cache, `config.toml`) goes in `stateDir`; give each spec
-  or test a fresh one from `mkdtemp`. Other `FAKE_PROSEFIX_*` variables are listed at the top of the fake.
+  (`started.log` with each call's argv as it starts, `calls.log` with its argv and stdin as it exits, the answer cache,
+  `config.toml`) goes in `stateDir`; give each spec or test a fresh one from `mkdtemp`. Other `FAKE_PROSEFIX_*`
+  variables are listed at the top of the fake.
 - The notes in `test/e2e/vaults/basic/Drafts/` hold the fixtures' `original` texts. A spec that writes them puts
   them back first: the vault copy lives for the whole spec file.
 - The plugin remembers prosefix's version by the executable's path and modification time. A test that changes

@@ -1,10 +1,12 @@
 import { browser, expect } from "@wdio/globals";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, before, beforeEach, describe, it } from "mocha";
 
-import { byText, captureConsole, consoleErrors, notices, PLUGIN_ID, runCommand, settle, useFakeProsefix } from "../helpers";
+import {
+	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, runCommand, settle, useFakeProsefix,
+} from "../helpers";
 
 // Runs on the fixture folder Drafts/ against the fake prosefix, and answers its questions in the panel. Each test
 // starts from the notes' original texts, an empty answer cache and a new run, so it can be run on its own.
@@ -14,7 +16,7 @@ interface ProsefixPlugin {
 	settings: { showRunDialog: boolean };
 	fix(target: { path: string; isFolder: boolean }): Promise<void>;
 	controller: {
-		runs: Array<{ scope: string; state: string; notes: Array<{ path: string; questions: Array<{ key?: string }> }> }>;
+		runs: Array<{ id: string; scope: string; state: string; notes: Array<{ path: string; questions: Array<{ key?: string }> }> }>;
 		flush(): Promise<void>;
 	};
 }
@@ -72,6 +74,40 @@ async function fixDrafts() {
 		await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts", isFolder: true });
 	}, PLUGIN_ID);
 	await browser.$(`${NEWEST} .prosefix-applied`).waitForExist();
+}
+
+/** The newest run's id, or undefined before the first run. */
+async function newestId(): Promise<string | undefined> {
+	return browser.executeObsidian(({ app }, id) => (app as unknown as Host).plugins.plugins[id]?.controller.runs[0]?.id, PLUGIN_ID);
+}
+
+/** Waits until a run newer than the one with id `before` has ended. */
+async function nextRunEnds(before: string | undefined) {
+	await browser.waitUntil(() => browser.executeObsidian(({ app }, id, before) => {
+		const run = (app as unknown as Host).plugins.plugins[id]?.controller.runs[0];
+		return run !== undefined && run.id !== before && run.state !== "running";
+	}, PLUGIN_ID, before), { timeoutMsg: "the run didn't end" });
+}
+
+/** The argv of each call of the fake, as it started. The version check and the runs are among them. */
+function started(state: string): string[][] {
+	const log = path.join(state, "started.log");
+	if (!existsSync(log)) return [];
+	return readFileSync(log, "utf8").trim().split("\n").map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+}
+
+/** Sets the text of the open essay's editor, as typing does: the file on disk is saved later. */
+async function setEssayEditor(text: string) {
+	await browser.executeObsidian(({ app }, text) => {
+		for (const leaf of app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view as unknown as { file?: { path: string }; editor?: { setValue(text: string): void } };
+			if (view.file?.path === "Drafts/essay.md" && view.editor) {
+				view.editor.setValue(text);
+				return;
+			}
+		}
+		throw new Error("essay.md isn't open");
+	}, text);
 }
 
 /** The open questions' keys in the newest run. */
@@ -186,8 +222,8 @@ describe("Runs", function() {
 		const cards = await browser.$$(`${NEWEST} .prosefix-card`).map((el) => el.$(".prosefix-card-question").getText());
 		expect(cards).toEqual(["practice or practise?"]);
 		expect(await notices()).toContain("1 question had no suggestion and is still open.");
-		// Both suggestions keep the note's word.
-		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output);
+		// essay's licence question suggests "license", so its text changes. notes' suggestion keeps its word.
+		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output.replace("a licence for", "a license for"));
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.output);
 	});
 
@@ -217,5 +253,56 @@ describe("Runs", function() {
 		]);
 		await browser.keys("Escape");
 		await modal.waitForExist({ reverse: true });
+	});
+
+	it("fixes, answers and undoes an open note through its editor", async function() {
+		const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+		await useFakeProsefix(state);
+		await openNote("Drafts/essay.md", "source");
+		// Unsaved typing counts. Obsidian saves an editor about 2 s after the last change, and the run starts at once.
+		const typed = `${ESSAY.original}An unsaved line.\n`;
+		await setEssayEditor(typed);
+		const before = await newestId();
+		await runCommand("fix-current-note");
+		await nextRunEnds(before);
+		// prosefix read the editor's text on stdin, and the plugin checked and wrote the editor, not the older file.
+		// The fake answers with essay's output whatever it reads.
+		expect(started(state).at(-1)).toContain("--stdin-filename");
+		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output);
+
+		// The answer's re-run of the open note goes through the editor too.
+		await (await byText(`${card("essay.md", PRACTISE_KEY)} button.prosefix-option`, "practice")).click();
+		await idle();
+		expect(started(state).at(-1)).toEqual(expect.arrayContaining(["--stdin-filename", "--llm", "cached"]));
+		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output.replace("Please practise", "Please practice"));
+
+		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Undo run")).click();
+		await browser.waitUntil(async () => (await noteText("Drafts/essay.md")) === typed, {
+			timeoutMsg: "the editor doesn't hold the text the run read",
+		});
+		expect(await notices()).toContain("Restored 1 note.");
+		await setEssayEditor(ESSAY.original);
+	});
+
+	it("leaves an open note alone when it is typed in during the run", async function() {
+		const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+		// The fake waits 3 s before its file line: time to type after prosefix has the note's text.
+		await useFakeProsefix(state, { FAKE_PROSEFIX_DELAY_MS: "3000" });
+		await openNote("Drafts/essay.md", "source");
+		const before = await newestId();
+		await runCommand("fix-current-note");
+		await browser.waitUntil(() => started(state).some((argv) => argv.includes("--stdin-filename")), {
+			timeoutMsg: "prosefix didn't start on the note",
+		});
+		const edited = `Edited. ${ESSAY.original}`;
+		await setEssayEditor(edited);
+		await nextRunEnds(before);
+
+		expect(await noteText("Drafts/essay.md")).toBe(edited);
+		await expect(browser.$(`${NEWEST} .prosefix-note-status.mod-error`)).toHaveText(
+			expect.stringContaining("Changed during the run. Run again."),
+		);
+		// The next test starts from the file's text, so the editor doesn't save the edit later.
+		await setEssayEditor(ESSAY.original);
 	});
 });

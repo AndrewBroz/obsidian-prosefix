@@ -26,6 +26,8 @@ The plugin works on macOS only for now. On other systems it loads, says so, and 
 
 If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
 
+The plugin needs prosefix 0.3.0 or newer. If yours is older, the panel shows the command that updates it.
+
 ## Use
 
 Run prosefix in any of these ways:
@@ -36,7 +38,7 @@ Run prosefix in any of these ways:
 - the buttons at the top of the panel.
 
 Before each run, a dialog asks which English to use, the style guide, and whether to use the language model. Turn on
-"Don't show this again" to skip it. Settings has the same choices.
+"Don't show this again" to skip it: your choices become the defaults in Settings, where you can change them.
 
 After a run, the panel shows how many changes were applied and lists the open questions by note. Each card shows
 the sentence with the words in question marked. It also shows the language model's suggestion, if there is one.
@@ -66,7 +68,8 @@ The plugin sets no hotkeys of its own. You can add some under **Settings → Hot
 ## Undo
 
 - **Undo run** puts back every note the run changed.
-- **Undo this note**, next to each note in the panel and in Review all, puts back one note.
+- **Undo this note** puts back one note. It is next to each note in Review all, and next to each note the panel
+  lists for a folder run.
 
 If you edited a note after the run, the plugin leaves it alone and asks first. "Restore anyway" also undoes your
 edits. The plugin keeps what it needs for the last 10 runs.
@@ -87,7 +90,9 @@ edits. The plugin keeps what it needs for the last 10 runs.
   its own tools: Vale, LanguageTool and typos.
 - **Files outside the vault.** The plugin asks prosefix to save your language model choice. prosefix writes it to
   its config file, `~/.config/prosefix/config.toml`. Your API key is stored there too, readable only by your
-  user (mode 0600). The plugin itself never stores the key. It passes the key to prosefix on standard input.
+  user (mode 0600). The plugin itself doesn't store the key. It passes the key to prosefix on standard input. The
+  exception is a key you put under Extra environment variables yourself: the plugin keeps those in Obsidian's
+  local storage on this device, and passes them to prosefix.
 - **Files in the vault.** Before the plugin changes a note, it keeps a copy for undo. The copies are under the
   plugin's folder in your vault's config folder, in `plugins/prosefix/runs`.
 - **Network.**

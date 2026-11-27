@@ -2,6 +2,7 @@
 // A fake prosefix for tests. It follows the plugin contract (section 2) and serves canned results from notes/*.json.
 // Environment: FAKE_PROSEFIX_STATE (state dir), _DELAY_MS (before each file line), _DOCTOR (doctor fixture name),
 // _VERSION, and _OLLAMA (set when the local Ollama endpoint should answer).
+// In the state dir, started.log gets each call's argv when it starts, and calls.log its argv and stdin when it exits.
 import { createHash } from "node:crypto";
 import {
 	appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync,
@@ -21,6 +22,7 @@ const FLAGS_WITH_VALUE = new Set(["--llm", "--url", "--model", "--stdin-filename
 
 mkdirSync(STATE, { recursive: true });
 const argv = process.argv.slice(2);
+appendFileSync(join(STATE, "started.log"), JSON.stringify({ argv }) + "\n");
 let stdinText = null;
 function readStdin() {
 	stdinText ??= readFileSync(0, "utf8");

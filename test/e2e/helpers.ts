@@ -162,9 +162,9 @@ export async function setLocal(local: LocalSettings) {
 }
 
 /**
- * Points the plugin at the fake prosefix, with its state (calls.log, cache.json, config.toml) in `stateDir` and any
- * other FAKE_PROSEFIX_* variables in `env`. The extra PATH is this Node's folder, so the fake's `#!/usr/bin/env node`
- * finds a current Node whatever else is on the PATH.
+ * Points the plugin at the fake prosefix, with its state (started.log, calls.log, cache.json, config.toml) in
+ * `stateDir` and any other FAKE_PROSEFIX_* variables in `env`. The extra PATH is this Node's folder, so the fake's
+ * `#!/usr/bin/env node` finds a current Node whatever else is on the PATH.
  */
 export async function useFakeProsefix(stateDir: string, env: Record<string, string> = {}) {
 	const lines = Object.entries({ FAKE_PROSEFIX_STATE: stateDir, ...env }).map(([k, v]) => `${k}=${v}`);
