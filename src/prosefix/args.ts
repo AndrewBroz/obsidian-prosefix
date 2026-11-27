@@ -1,8 +1,11 @@
 // Turns the plugin's run options into prosefix arguments.
 
 export type English = "detect" | "us" | "uk";
-/** The empty string means the project's own setting, so no flag is passed. */
-export type StyleGuide = "" | "ap" | "apa" | "oxford" | "guardian" | "none";
+/**
+ * The empty string passes no flag. prosefix then uses a prosefix settings file if one applies, or else the guide for
+ * the variety: Chicago for US English, Oxford for UK English.
+ */
+export type StyleGuide = "" | "chicago" | "gpo" | "ap" | "apa" | "oxford" | "guardian" | "none";
 export type ModelUse = "auto" | "cached" | "none";
 
 export interface RunOptions {
