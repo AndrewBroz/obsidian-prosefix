@@ -18,6 +18,8 @@
 	"author": "Andrew Brož",
 	"license": "MIT",
 	"devDependencies": {
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.43.13",
 		"@types/mocha": "10.0.10",
 		"@types/node": "^22.15.17",
 		"@wdio/cli": "10.2.0",

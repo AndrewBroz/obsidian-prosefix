@@ -223,3 +223,388 @@ button.prosefix-provider.is-selected {
 .prosefix-status-mark.mod-missing {
 	color: var(--text-error);
 }
+
+/* The panel: a copy-editor's margin beside the note. Cards have no fill; the current one does. */
+.prosefix-panel {
+	background-color: var(--background-secondary);
+	font-family: var(--font-interface);
+}
+
+.prosefix-panel:focus-visible {
+	outline: 2px solid var(--background-modifier-border-focus);
+	outline-offset: -2px;
+}
+
+.prosefix-runs {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.prosefix-welcome {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.prosefix-topbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.prosefix-welcome + .prosefix-topbar {
+	border-bottom: none;
+}
+
+.prosefix-topbar button {
+	font-size: var(--font-ui-small);
+}
+
+/* Quiet text buttons: Keep, Edit…, Review all, Undo run, Cancel. */
+button.prosefix-quiet {
+	height: auto;
+	padding: var(--size-2-1) var(--size-2-3);
+	border-radius: var(--radius-s);
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+button.prosefix-quiet:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.prosefix-run {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.prosefix-run-title {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-medium);
+	overflow-wrap: anywhere;
+}
+
+.prosefix-run-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2) var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-applied {
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+/* Review all and Undo run. The first button's text lines up with the text above it. */
+.prosefix-run-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+	margin: calc(-1 * var(--size-2-2)) 0 0 calc(-1 * var(--size-2-3));
+}
+
+.prosefix-run-actions:empty {
+	display: none;
+}
+
+.prosefix-bar {
+	height: 2px;
+	background-color: var(--background-modifier-border);
+	border-radius: 1px;
+	overflow: hidden;
+}
+
+.prosefix-bar > div {
+	height: 100%;
+	background-color: var(--interactive-accent);
+	transition: width 200ms ease-out;
+}
+
+.prosefix-empty {
+	padding: var(--size-4-3) 0;
+	color: var(--text-muted);
+}
+
+/* A note's group: its name, its status, its cards, then its notes. */
+.prosefix-note {
+	display: flex;
+	flex-direction: column;
+	margin-top: var(--size-4-2);
+}
+
+.prosefix-note-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	padding-bottom: var(--size-2-2);
+}
+
+.prosefix-note-name {
+	flex: 1;
+	min-width: 0;
+	color: var(--text-normal);
+	font-weight: var(--font-medium);
+	overflow-wrap: anywhere;
+	text-decoration: none;
+}
+
+.prosefix-note-name:hover {
+	color: var(--text-accent);
+	text-decoration: underline;
+}
+
+.prosefix-note-status {
+	font-size: var(--font-ui-small);
+	padding-bottom: var(--size-2-2);
+}
+
+.prosefix-note-status.mod-error {
+	color: var(--color-red);
+}
+
+.prosefix-note-status.mod-muted {
+	color: var(--text-muted);
+}
+
+.prosefix-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-3);
+	padding: var(--size-4-3);
+	border-left: 2px solid transparent;
+	border-radius: var(--radius-m);
+	cursor: var(--cursor);
+	transition: opacity 120ms ease-out;
+}
+
+.prosefix-card + .prosefix-card {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.prosefix-card.is-current {
+	background-color: var(--background-primary);
+	border-left-color: var(--interactive-accent);
+}
+
+/* The hairline does not run into the current card's fill. */
+.prosefix-card.is-current + .prosefix-card,
+.prosefix-card + .prosefix-card.is-current {
+	border-top-color: transparent;
+}
+
+.prosefix-card.is-leaving {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.prosefix-card-meta {
+	display: flex;
+	gap: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-card-busy {
+	color: var(--text-faint);
+}
+
+.prosefix-card.is-busy .prosefix-excerpt,
+.prosefix-card.is-busy .prosefix-answers {
+	opacity: 0.6;
+}
+
+.prosefix-card-question {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+}
+
+/* The sentence, set like the note itself. */
+.prosefix-excerpt {
+	font-family: var(--font-text);
+	font-size: calc(var(--font-text-size) * 0.95);
+	line-height: 1.55;
+	color: var(--text-normal);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+/* Newer Obsidian names the highlight colour --highlight-background; older versions use --text-highlight-bg. */
+.prosefix-excerpt mark,
+.prosefix-highlight {
+	background-color: var(--highlight-background, var(--text-highlight-bg));
+	border-bottom: 1px solid var(--interactive-accent);
+	color: inherit;
+}
+
+.prosefix-card-suggestion {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-answers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-3);
+	margin-top: var(--size-2-1);
+}
+
+button.prosefix-option {
+	gap: var(--size-2-3);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-small);
+}
+
+button.prosefix-option.mod-suggested,
+button.prosefix-quiet.mod-suggested {
+	box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+/* Keep and Edit… wrap as a pair. */
+.prosefix-answers-quiet {
+	display: flex;
+	gap: var(--size-2-1);
+}
+
+.prosefix-key {
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Notes: review items without options, folded under the note. */
+.prosefix-notes {
+	padding: var(--size-2-3) var(--size-4-3) 0;
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-notes summary {
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+.prosefix-notes-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	padding: var(--size-2-2) 0;
+}
+
+.prosefix-notes-row > .prosefix-faint {
+	flex: none;
+}
+
+.prosefix-notes-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.prosefix-foot {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-3);
+	margin-top: var(--size-4-3);
+	padding-top: var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+button.prosefix-lazy {
+	width: 100%;
+	height: auto;
+	padding: var(--size-4-1) var(--size-4-2);
+	white-space: normal;
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-hint {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-older-label {
+	margin-top: var(--size-4-4);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-older > summary {
+	padding: var(--size-2-3) 0;
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+.prosefix-older > summary > .prosefix-faint {
+	margin-inline-start: var(--size-4-2);
+}
+
+.prosefix-older > summary .prosefix-run-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-normal);
+}
+
+.prosefix-older > .prosefix-run {
+	padding: var(--size-2-3) 0 var(--size-4-3) var(--size-4-3);
+}
+
+/* Review all. */
+.prosefix-review-note + .prosefix-review-note {
+	margin-top: var(--size-4-4);
+}
+
+.prosefix-changes {
+	margin: 0;
+	padding-inline-start: 0;
+	list-style: none;
+}
+
+.prosefix-changes li {
+	padding: var(--size-2-3) 0;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.prosefix-change {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	font-family: var(--font-text);
+}
+
+.prosefix-change del {
+	color: var(--text-muted);
+}
+
+.prosefix-change ins {
+	text-decoration: none;
+	background-color: var(--highlight-background, var(--text-highlight-bg));
+}
+
+.prosefix-tag {
+	margin-inline-end: var(--size-4-2);
+	color: var(--text-accent);
+}
+
+.prosefix-edit-input {
+	width: 100%;
+}
+
+.prosefix-conflicts {
+	font-family: var(--font-interface);
+	user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.prosefix-card,
+	.prosefix-bar > div {
+		transition: none;
+	}
+}

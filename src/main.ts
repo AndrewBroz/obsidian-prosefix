@@ -11,8 +11,10 @@ import {
 	DEFAULT_SETTINGS, loadLocal, mergeSettings, runOptions, saveLocal, type LocalSettings, type Settings,
 } from "./settings";
 import { ProsefixSettingTab } from "./settings-tab";
+import { highlightField } from "./ui/highlight";
+import { ProsefixView, VIEW_TYPE } from "./ui/panel";
 
-export const VIEW_TYPE = "prosefix-panel";
+export { VIEW_TYPE };
 
 export default class ProsefixPlugin extends Plugin {
 	settings: Settings = { ...DEFAULT_SETTINGS, skip: [] };
@@ -20,8 +22,6 @@ export default class ProsefixPlugin extends Plugin {
 	/** Only macOS is supported for now. */
 	supported = Platform.isMacOS;
 	controller!: RunController;
-	/** Task 7 sets this when it registers the view, so activateView never opens a leaf of an unknown type. */
-	private viewRegistered = false;
 
 	override async onload(): Promise<void> {
 		this.settings = mergeSettings(await this.loadData());
@@ -34,6 +34,9 @@ export default class ProsefixPlugin extends Plugin {
 			store: new RunStore(this.app.vault.adapter, dir),
 			prosefix: () => this.prosefix(),
 		});
+		// The panel says so itself on other platforms, so it is registered everywhere.
+		this.registerView(VIEW_TYPE, (leaf) => new ProsefixView(leaf, this));
+		this.registerEditorExtension(highlightField);
 		if (!this.supported) {
 			new Notice(MACOS_ONLY);
 			return;
@@ -85,9 +88,8 @@ export default class ProsefixPlugin extends Plugin {
 		return findExecutable("brew", MAC_DIRS);
 	}
 
-	/** Shows the panel, opening it in the right sidebar if needed. Null until the panel is registered. */
+	/** Shows the panel, opening it in the right sidebar if needed. */
 	async activateView(): Promise<WorkspaceLeaf | null> {
-		if (!this.viewRegistered) return null;
 		const { workspace } = this.app;
 		let leaf = workspace.getLeavesOfType(VIEW_TYPE)[0] ?? null;
 		if (!leaf) {
