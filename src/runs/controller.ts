@@ -29,6 +29,7 @@ export const CONFLICT = "Changed during the run. Run again.";
 export const MISSING = "The note was moved or deleted during the run.";
 export const RESTORED = "Restored.";
 export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
+export const QUESTIONS_CHANGED = "Some questions changed. Run again to see them.";
 
 function plainError(e: unknown): NonNullable<Run["error"]> {
 	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details, kind: e.kind };
@@ -103,11 +104,15 @@ export class RunController {
 
 	/**
 	 * For the plugin's unload: stops runs and re-runs, drops unsent answers, and makes later calls do nothing.
-	 * Waiting saves are written now.
+	 * Waiting saves are written first. Nothing is saved after unload, so a reloaded plugin's files are never
+	 * overwritten.
 	 */
 	destroy(): void {
+		for (const { run } of [...this.dirty.values()]) {
+			// A run pruned meanwhile isn't saved, which would bring its folder back.
+			if (this.runs.includes(run)) this.saveRun(run).catch(() => undefined);
+		}
 		this.unload.abort();
-		for (const { run } of [...this.dirty.values()]) this.saveRun(run).catch(() => undefined);
 		for (const batch of this.batches.values()) if (batch.timer) window.clearTimeout(batch.timer);
 		this.batches.clear();
 		for (const abort of this.aborts.values()) abort.abort();
@@ -136,11 +141,12 @@ export class RunController {
 		return next;
 	}
 
-	/** Saves the run now. A waiting save is then not needed. */
+	/** Saves the run now. A waiting save is then not needed. After unload it saves nothing. */
 	private saveRun(run: Run): Promise<void> {
 		const waiting = this.dirty.get(run.id);
 		if (waiting) window.clearTimeout(waiting.timer);
 		this.dirty.delete(run.id);
+		if (this.unload.signal.aborted) return Promise.resolve();
 		return this.persist(run.id, () => this.deps.store.saveRun(run));
 	}
 
@@ -149,7 +155,7 @@ export class RunController {
 	 * which would bring its folder back.
 	 */
 	private saveSoon(run: Run): void {
-		if (this.dirty.has(run.id)) return;
+		if (this.dirty.has(run.id) || this.unload.signal.aborted) return;
 		const timer = window.setTimeout(() => {
 			this.dirty.delete(run.id);
 			// A failed save is retried with the run's next save.
@@ -405,13 +411,17 @@ export class RunController {
 			}
 			await this.applyTo(run, note, line, stdinText, true);
 		} catch (e) {
-			// The answers weren't applied. Their questions come back, with the reason on the note.
+			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
+			// were answered may have moved their words; such a question is dropped, as its next answer would send the
+			// wrong word.
 			unpend();
-			note.questions = [...note.questions, ...batch.items.map((p) => p.item)]
+			const back = batch.items.filter(({ item, word }) =>
+				item.start === undefined || item.end === undefined || note.text.slice(item.start, item.end) === word);
+			note.questions = [...note.questions, ...back.map((p) => p.item)]
 				.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
 			const { message, details } = plainError(e);
 			note.status = "error";
-			note.reason = message;
+			note.reason = back.length < batch.items.length ? QUESTIONS_CHANGED : message;
 			note.details = details;
 		} finally {
 			note.busy = false;

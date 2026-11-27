@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { RunOptions } from "../../src/prosefix/args";
 import { PLAIN_MESSAGES, Prosefix, ProsefixError } from "../../src/prosefix/cli";
 import type { Decision, ReviewItem } from "../../src/prosefix/contract";
-import { RunController } from "../../src/runs/controller";
+import { QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
 import { appliedCount, openQuestions } from "../../src/runs/model";
 import type { NoteIO } from "../../src/runs/notes-io";
@@ -552,6 +552,52 @@ describe("RunController", () => {
 		const back = note(run, ESSAY).questions;
 		expect(back.map((q) => q.key)).toEqual([practise.key]);
 		expect(note(run, ESSAY).text.slice(back[0]?.start, back[0]?.end)).toBe("practise");
+	});
+
+	it("saves nothing after unload", async () => {
+		// 300 ms before each file line, so the re-run is still in flight at unload.
+		const { store, ctl } = setup({ env: { FAKE_PROSEFIX_DELAY_MS: "300" }, saveMs: 20 });
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		const licence = question(run, ESSAY, "licence");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
+		const flushed = ctl.flush();
+		await wait(100);
+		ctl.destroy();
+		const saves = store.saved.length;
+		await flushed;
+		await wait(100);
+		expect(note(run, ESSAY).busy).toBe(false);
+		expect(store.saved).toHaveLength(saves);
+	});
+
+	it("destroy doesn't save a run that was pruned", async () => {
+		const { store, ctl } = setup({ saveMs: 60_000 });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const before = store.saved.length;
+		ctl.dismissNote(run.id, ESSAY, 0);
+		ctl.runs.length = 0;
+		ctl.destroy();
+		await wait(0);
+		expect(store.saved).toHaveLength(before);
+	});
+
+	it("drops questions whose words moved when a re-run fails", async () => {
+		const good = new Prosefix(FAKE, { ...process.env, FAKE_PROSEFIX_STATE: tempDir() });
+		const broken = new Prosefix(script("exit 2"), process.env);
+		// The run and the first re-run get a working prosefix; the second re-run fails.
+		let calls = 0;
+		const { ctl } = setup({ prosefix: () => Promise.resolve(++calls <= 2 ? good : broken) });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		const practise = question(run, ESSAY, "practise");
+		// "permit" is a character shorter than "license", so the practise question's offsets move.
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: { text: "permit" } });
+		const first = ctl.flush();
+		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: "practice" });
+		await first;
+		await ctl.flush();
+		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: QUESTIONS_CHANGED, questions: [] });
+		expect(note(run, ESSAY).details).toContain("Exit code: 2");
 	});
 
 	it("loading keeps a run that started before it", async () => {

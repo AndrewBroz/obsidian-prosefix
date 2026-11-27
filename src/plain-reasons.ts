@@ -1,7 +1,7 @@
 // Plain words for why prosefix skipped a note or couldn't check it. prosefix's own reason goes behind
 // "Show details". Kept free of obsidian imports so vitest can load it.
 import { PLAIN_MESSAGES } from "./prosefix/cli";
-import { APPLY_FAILED, CONFLICT, MISSING, RESTORED } from "./runs/controller";
+import { APPLY_FAILED, CONFLICT, MISSING, QUESTIONS_CHANGED, RESTORED } from "./runs/controller";
 
 export interface PlainReason {
 	message: string;
@@ -10,7 +10,9 @@ export interface PlainReason {
 }
 
 /** Reasons the plugin sets itself. They are shown as they are. */
-const OWN = new Set<string>([CONFLICT, MISSING, RESTORED, APPLY_FAILED, ...Object.values(PLAIN_MESSAGES)]);
+const OWN = new Set<string>([
+	CONFLICT, MISSING, RESTORED, APPLY_FAILED, QUESTIONS_CHANGED, ...Object.values(PLAIN_MESSAGES),
+]);
 
 /** prosefix's reasons, matched by their start or wording, with what they mean and the one thing to do. */
 const KNOWN: Array<{ match: RegExp; message: string }> = [
