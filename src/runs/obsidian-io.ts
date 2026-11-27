@@ -1,6 +1,6 @@
 // Reads and writes notes through Obsidian. A note open in an editor is written through the editor, so the user's
 // cursor and undo history survive; any other note is written with Vault.process.
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import { type App, type Editor, FileSystemAdapter, MarkdownView, normalizePath, TFile, Vault } from "obsidian";
 import { minimalEdit, sha256 } from "../text";
 import type { NoteIO } from "./notes-io";
@@ -59,7 +59,8 @@ export class ObsidianNoteIO implements NoteIO {
 
 	vaultPath(full: string): string | null {
 		const rel = relative(this.adapter.getBasePath(), full);
-		if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+		// A root file may be named "..notes.md", so only ".." as a whole segment leaves the vault.
+		if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
 		return normalizePath(rel);
 	}
 

@@ -57,7 +57,7 @@ function sameNote(a: ReviewItem, b: ReviewItem): boolean {
 function newNote(path: string): NoteState {
 	return {
 		path, status: "unchanged", reason: "", changes: [], questions: [], notes: [], dismissed: [], text: "",
-		written: null, hasSnapshot: false, busy: false, pendingKeys: [],
+		written: null, editedSinceWrite: false, hasSnapshot: false, busy: false, pendingKeys: [],
 	};
 }
 
@@ -77,6 +77,8 @@ export class RunController {
 	 */
 	private cacheWork: Promise<unknown> = Promise.resolve();
 	private batchMs: number;
+	/** Aborted by `destroy`. It stops re-runs in flight, and later calls do nothing. */
+	private unload = new AbortController();
 
 	constructor(
 		private deps: { io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number },
@@ -91,6 +93,14 @@ export class RunController {
 
 	off(_event: "change", cb: () => void): void {
 		this.listeners.delete(cb);
+	}
+
+	/** For the plugin's unload: stops runs and re-runs, drops unsent answers, and makes later calls do nothing. */
+	destroy(): void {
+		this.unload.abort();
+		for (const batch of this.batches.values()) if (batch.timer) window.clearTimeout(batch.timer);
+		this.batches.clear();
+		for (const abort of this.aborts.values()) abort.abort();
 	}
 
 	private emit(): void {
@@ -131,13 +141,16 @@ export class RunController {
 			state: "running", total: target.isFolder ? io.listNotes(target.path).length : 1, done: 0, notes: [],
 			skipped: [], hasModel: false, error: null,
 		};
+		if (this.unload.signal.aborted) return { ...run, state: "cancelled" };
 		this.runs.unshift(run);
 		const abort = new AbortController();
 		this.aborts.set(run.id, abort);
 		this.emit();
 
-		// Lines arrive faster than notes are written, so they are applied one after another.
+		// Lines arrive faster than notes are written, so they are applied one after another. A failure stops prosefix,
+		// skips the lines after it, and is the run's error.
 		let applying = Promise.resolve();
+		const failures: unknown[] = [];
 		let hasEndpoint = false;
 		try {
 			const prosefix = await this.deps.prosefix();
@@ -145,21 +158,28 @@ export class RunController {
 			const summary = await prosefix.run(
 				runArgs(options, this.target(target.path, stdinText)),
 				(line) => {
-					applying = applying.then(() => this.applyLine(run, line, stdinText));
+					applying = applying
+						.then(() => (failures.length === 0 ? this.applyLine(run, line, stdinText) : undefined))
+						.catch((e: unknown) => {
+							failures.push(e);
+							abort.abort();
+						});
 				},
 				{ stdin: stdinText ?? undefined, signal: abort.signal },
 			);
 			await applying;
+			if (failures.length > 0) throw failures[0];
 			run.skipped = summary.skipped;
 			hasEndpoint = summary.endpoint !== null;
 			run.state = "done";
 		} catch (e) {
-			await applying.catch(() => undefined);
-			if (e instanceof ProsefixError && e.kind === "cancelled") {
+			await applying;
+			const cause = failures[0] ?? e;
+			if (cause instanceof ProsefixError && cause.kind === "cancelled") {
 				run.state = "cancelled";
 			} else {
 				run.state = "failed";
-				run.error = plainError(e);
+				run.error = plainError(cause);
 			}
 		} finally {
 			this.aborts.delete(run.id);
@@ -251,7 +271,7 @@ export class RunController {
 	/** Takes the question off the note at once and sends it with the note's next batch. */
 	answer(runId: string, a: Answer): void {
 		const { run, note } = this.find(runId, a.note);
-		if (!run || !note) return;
+		if (!run || !note || this.unload.signal.aborted) return;
 		const k = batchKey(runId, a.note);
 		const batch = this.batches.get(k);
 		const index = note.questions.findIndex((q) => q.key === a.key);
@@ -281,7 +301,7 @@ export class RunController {
 
 	private send(k: string): void {
 		const batch = this.batches.get(k);
-		if (!batch || this.inFlight.has(k)) return;
+		if (!batch || this.inFlight.has(k) || this.unload.signal.aborted) return;
 		if (batch.timer) window.clearTimeout(batch.timer);
 		this.batches.delete(k);
 		void this.exclusive(k, () => this.reRun(batch));
@@ -311,6 +331,12 @@ export class RunController {
 		const unpend = (): void => {
 			note.pendingKeys = note.pendingKeys.filter((k) => !keys.includes(k));
 		};
+		// The note changed under an earlier re-run. Its questions are gone, and a re-run would write over the user's text.
+		if (note.status === "conflict") {
+			unpend();
+			this.emit();
+			return;
+		}
 		note.busy = true;
 		this.emit();
 		try {
@@ -323,14 +349,18 @@ export class RunController {
 				await prosefix.run(
 					runArgs(run.options, this.target(note.path, stdinText), "cached"),
 					(line) => lines.push(line),
-					{ stdin: stdinText ?? undefined },
+					{ stdin: stdinText ?? undefined, signal: this.unload.signal },
 				);
 				return { line: lines[0], stdinText };
 			});
 			this.cacheWork = work.catch(() => undefined);
 			const { line, stdinText } = await work;
+			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
 			unpend();
-			if (line) await this.applyTo(run, note, line, stdinText, true);
+			if (note.written !== null && line.input_sha256 !== undefined && line.input_sha256 !== note.written) {
+				note.editedSinceWrite = true;
+			}
+			await this.applyTo(run, note, line, stdinText, true);
 		} catch (e) {
 			// The answers weren't applied. Their questions come back, with the reason on the note.
 			unpend();
@@ -402,7 +432,8 @@ export class RunController {
 	}
 
 	/**
-	 * Writes the snapshot back if the note still equals what the plugin wrote, or whatever it holds when `force`.
+	 * Writes the snapshot back if the note still equals what the plugin wrote and has no edits a re-run wrote over,
+	 * or whatever it holds when `force`.
 	 * It waits for a re-run in flight, and drops answers not yet sent, which would apply to the restored text.
 	 */
 	private restore(run: Run, note: NoteState, force: boolean): Promise<"restored" | "conflict" | "nothing"> {
@@ -412,6 +443,7 @@ export class RunController {
 		return this.exclusive(k, async () => {
 			const snapshot = await store.readSnapshot(run.id, note.path);
 			if (snapshot === null || note.written === null) return "nothing";
+			if (note.editedSinceWrite && !force) return "conflict";
 			let expected = note.written;
 			if (force) {
 				const current = io.openEditorText(note.path) ?? (await io.read(note.path).catch(() => null));
@@ -424,7 +456,8 @@ export class RunController {
 			if (batch?.timer) window.clearTimeout(batch.timer);
 			this.batches.delete(k);
 			Object.assign(note, {
-				status: "unchanged", reason: RESTORED, text: snapshot, written: null, changes: [], questions: [],
+				status: "unchanged", reason: RESTORED, text: snapshot, written: null, editedSinceWrite: false, changes: [],
+				questions: [],
 				notes: [], dismissed: [], pendingKeys: [],
 			});
 			return "restored";

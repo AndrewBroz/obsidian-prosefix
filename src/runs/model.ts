@@ -18,6 +18,11 @@ export interface NoteState {
 	text: string;
 	/** The sha256 of what the plugin last wrote. */
 	written: string | null;
+	/**
+	 * True when a re-run found text other than what the plugin last wrote, so the user edited the note in between.
+	 * Undo then reports a conflict, because `written` no longer tells the user's edits apart.
+	 */
+	editedSinceWrite: boolean;
 	hasSnapshot: boolean;
 	busy: boolean;
 	pendingKeys: string[];

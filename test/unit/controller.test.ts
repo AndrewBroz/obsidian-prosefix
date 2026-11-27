@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DataAdapter } from "obsidian";
@@ -70,7 +70,7 @@ class MemoryIO implements NoteIO {
 
 	vaultPath(full: string): string | null {
 		const rel = relative(this.root, full);
-		return rel.startsWith("..") || isAbsolute(rel) ? null : rel.split(sep).join("/");
+		return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel.split(sep).join("/");
 	}
 
 	openEditorText(path: string): string | null {
@@ -113,7 +113,9 @@ function question(run: Run, path: string, word: string): ReviewItem {
 	return found;
 }
 
+/** Every finished call of the fake. A killed call logs nothing. */
 function calls(state: string): Array<{ argv: string[]; stdin: string }> {
+	if (!existsSync(join(state, "calls.log"))) return [];
 	return readFileSync(join(state, "calls.log"), "utf8").trim().split("\n")
 		.map((l) => JSON.parse(l) as { argv: string[]; stdin: string });
 }
@@ -291,6 +293,110 @@ describe("RunController", () => {
 		expect(io.notes.get(ESSAY)).toBe(fixture("essay").original);
 		expect(io.notes.get(NOTES)).toBe(fixture("notes").output);
 		expect(await ctl.undoNote(run.id, ESSAY)).toBe("nothing");
+	});
+
+	it("undo keeps edits a re-run wrote over unless forced", async () => {
+		const { io, ctl } = setup();
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		io.set(ESSAY, `${io.notes.get(ESSAY) ?? ""}One more line.\n`);
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		await ctl.flush();
+		const afterReRun = io.notes.get(ESSAY);
+		expect(afterReRun).toContain("needed a license for");
+		expect(note(run, ESSAY).editedSinceWrite).toBe(true);
+
+		expect(await ctl.undoRun(run.id)).toEqual({ restored: [NOTES], conflicts: [ESSAY] });
+		expect(io.notes.get(ESSAY)).toBe(afterReRun);
+		expect(await ctl.undoRun(run.id, [ESSAY])).toEqual({ restored: [ESSAY], conflicts: [] });
+		expect(io.notes.get(ESSAY)).toBe(fixture("essay").original);
+		expect(note(run, ESSAY).editedSinceWrite).toBe(false);
+	});
+
+	it("drops answers queued for a note that turned out to conflict", async () => {
+		let editOnWrite = false;
+		class EditingIO extends MemoryIO {
+			override write(path: string, expectedSha: string, text: string): ReturnType<MemoryIO["write"]> {
+				if (editOnWrite) this.set(path, "Edited by hand.\n");
+				return super.write(path, expectedSha, text);
+			}
+		}
+		const { io, state, ctl } = setup({ io: new EditingIO(tempDir()) });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		const practise = question(run, ESSAY, "practise");
+		editOnWrite = true;
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		const first = ctl.flush();
+		ctl.answer(run.id, { note: ESSAY, key: practise.key ?? "", choice: "practice" });
+		await first;
+		await ctl.flush();
+		expect(note(run, ESSAY)).toMatchObject({ status: "conflict", reason: CONFLICT, questions: [], pendingKeys: [] });
+		expect(io.notes.get(ESSAY)).toBe("Edited by hand.\n");
+		expect(decided(state).map((d) => d.key)).toEqual([licence.key]);
+	});
+
+	it("a re-run without a file line puts its questions back", async () => {
+		const good = new Prosefix(FAKE, { ...process.env, FAKE_PROSEFIX_STATE: tempDir() });
+		const silent = new Prosefix(script([
+			`case "$*" in`,
+			`*--decide*) cat > /dev/null; echo '{"written":1,"caches":[]}' ;;`,
+			`*) echo '{"type":"summary","schema":1,"prosefix":"0.3.0","endpoint":null,"skipped":[]}' ;;`,
+			"esac",
+		].join("\n")), process.env);
+		let current = good;
+		const { ctl } = setup({ prosefix: () => Promise.resolve(current) });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		current = silent;
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "license" });
+		await ctl.flush();
+		expect(note(run, ESSAY)).toMatchObject({ status: "error", pendingKeys: [] });
+		expect(note(run, ESSAY).reason).toBe("prosefix sent something the plugin doesn't understand. It may need an update.");
+		expect(note(run, ESSAY).questions.map((q) => q.key)).toContain(licence.key);
+	});
+
+	it("a failure while applying a line stops the run", async () => {
+		class FailingIO extends MemoryIO {
+			override write(): ReturnType<MemoryIO["write"]> {
+				return Promise.reject(new Error("disk full"));
+			}
+		}
+		// 300 ms before each file line, so prosefix is still running when the write fails.
+		const { ctl } = setup({ io: new FailingIO(tempDir()), env: { FAKE_PROSEFIX_DELAY_MS: "300" } });
+		const began = Date.now();
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		// The essay is the second of four lines: stopping there takes about 600 ms, and finishing about 1200 ms.
+		expect(Date.now() - began).toBeLessThan(1000);
+		expect(run.state).toBe("failed");
+		expect(run.error?.message).toBe("Applying prosefix's results failed. Run again.");
+		expect(run.error?.details).toContain("disk full");
+		expect(run.done).toBeLessThan(4);
+	});
+
+	it("destroy stops runs and ignores later calls", async () => {
+		const { state, ctl } = setup({ env: { FAKE_PROSEFIX_DELAY_MS: "300" } });
+		const first = ctl.start({ path: "Drafts", isFolder: true }, opts);
+		ctl.on("change", () => {
+			const run = ctl.runs[0];
+			if (run?.state === "running" && run.notes.some((n) => n.questions.length > 0)) {
+				const q = run.notes.flatMap((n) => n.questions.map((item) => ({ n, item })))[0];
+				if (q?.item.key) ctl.answer(run.id, { note: q.n.path, key: q.item.key, choice: "KEEP" });
+				ctl.destroy();
+			}
+		});
+		const run = await first;
+		expect(run.state).toBe("cancelled");
+		await ctl.flush();
+		expect(decided(state)).toEqual([]);
+
+		const before = JSON.stringify(run);
+		const q = openQuestions(run)[0];
+		ctl.answer(run.id, { note: q?.note.path ?? "", key: q?.item.key ?? "", choice: "KEEP" });
+		expect(JSON.stringify(run)).toBe(before);
+		const later = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		expect(later.state).toBe("cancelled");
+		expect(ctl.runs).not.toContain(later);
 	});
 
 	it("cancel stops the run", async () => {

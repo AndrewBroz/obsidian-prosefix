@@ -35,6 +35,7 @@ function makeRun(id: string, state: Run["state"] = "done"): Run {
 				dismissed: [],
 				text: "x",
 				written: null,
+				editedSinceWrite: false,
 				hasSnapshot: true,
 				busy: true,
 				pendingKeys: ["k"],
