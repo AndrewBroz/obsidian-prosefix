@@ -35,7 +35,7 @@ const defaults: Section = () => ({
 	heading: "Defaults",
 	items: [
 		control("english", "English", "Which spelling to use.", { type: "dropdown", options: ENGLISH_LABELS }),
-		control("style", "Style guide", "The rules for punctuation and capitalization.", {
+		control("style", "Style guide", "The rules for punctuation and capitalization. Automatic uses Chicago for US English and Oxford for UK English.", {
 			type: "dropdown", options: STYLE_LABELS,
 		}),
 		control("model", "Language model", "Whether prosefix may ask a language model about hard cases.", {
