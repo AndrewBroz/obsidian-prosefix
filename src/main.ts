@@ -55,9 +55,8 @@ export default class ProsefixPlugin extends Plugin {
 		return this.saveData(this.settings);
 	}
 
-	saveLocal(): Promise<void> {
+	saveLocal(): void {
 		saveLocal(this.app, this.local);
-		return Promise.resolve();
 	}
 
 	/** The folders searched for prosefix and its tools. */

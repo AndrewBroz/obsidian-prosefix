@@ -1,13 +1,14 @@
 // The settings tab. One list of items serves both renderers: Obsidian 1.13+ reads it through
 // getSettingDefinitions(), and older versions get the same items from display() with the classic Setting API.
 import {
-	type App, Notice, PluginSettingTab, requireApiVersion, Setting, type SettingControl, type SettingDefinitionGroup,
+	type App, PluginSettingTab, requireApiVersion, Setting, type SettingControl, type SettingDefinitionGroup,
 	type SettingDefinitionItem,
 } from "obsidian";
 import type ProsefixPlugin from "./main";
 import { readControl, validateControl, writeControl, type ControlKey } from "./settings";
 
 type Item = NonNullable<SettingDefinitionGroup["items"]>[number];
+/** Takes the tab so Task 6's language model and status sections can reach the plugin and re-render. */
 type Section = (tab: ProsefixSettingTab) => SettingDefinitionGroup;
 
 /** An item for a control in the settings. `validate` comes from the key. */
@@ -57,7 +58,7 @@ const advanced: Section = () => ({
 		control("extraPath", "Extra PATH entries", "Folders to search for prosefix and its tools, separated by colons. Stays on this device.", {
 			type: "text", placeholder: "/opt/homebrew/bin",
 		}),
-		control("extraEnv", "Extra environment variables", "One KEY=value per line, passed to prosefix. Keep API keys here only if you must. The values stay on this device.", {
+		control("extraEnv", "Extra environment variables", "One KEY=value per line, passed to prosefix. The language model's key is set when you choose the model. These values stay on this device.", {
 			type: "textarea", rows: 4,
 		}),
 	],
@@ -81,7 +82,7 @@ export class ProsefixSettingTab extends PluginSettingTab {
 
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		writeControl(this.plugin.settings, this.plugin.local, key as ControlKey, value);
-		if (key in this.plugin.local) await this.plugin.saveLocal();
+		if (key in this.plugin.local) this.plugin.saveLocal();
 		else await this.plugin.saveSettings();
 	}
 
@@ -103,10 +104,23 @@ export class ProsefixSettingTab extends PluginSettingTab {
 		if (item.desc) setting.setDesc(item.desc);
 		const key = control.key as ControlKey;
 		const current = this.getControlValue(key);
-		const save = async (value: unknown): Promise<void> => {
+		// Text is checked on blur, so a half-typed value gets no complaint. A valid value is saved as it is typed.
+		const error = setting.descEl.createDiv({ cls: "mod-warning" });
+		const check = async (value: unknown): Promise<boolean> => {
 			const problem = await control.validate?.(value as never);
-			if (problem) new Notice(problem);
-			else await this.setControlValue(key, value);
+			error.setText(problem ?? "");
+			return !problem;
+		};
+		const save = async (value: unknown): Promise<void> => {
+			if (control.type === "text" || control.type === "textarea") {
+				if (validateControl(key, value) === undefined) await this.setControlValue(key, value);
+			} else await this.setControlValue(key, value);
+		};
+		const onBlur = (el: HTMLElement): void => {
+			el.addEventListener("blur", () => {
+				const value = (el as HTMLInputElement | HTMLTextAreaElement).value;
+				void check(value).then((ok) => (ok ? this.setControlValue(key, value) : undefined));
+			});
 		};
 		if (control.type === "toggle") {
 			setting.addToggle((t) => t.setValue(current === true).onChange(save));
@@ -116,9 +130,13 @@ export class ProsefixSettingTab extends PluginSettingTab {
 			setting.addTextArea((t) => {
 				t.setValue(String(current)).onChange(save);
 				t.inputEl.rows = control.rows ?? 4;
+				onBlur(t.inputEl);
 			});
 		} else if (control.type === "text") {
-			setting.addText((t) => t.setPlaceholder(control.placeholder ?? "").setValue(String(current)).onChange(save));
+			setting.addText((t) => {
+				t.setPlaceholder(control.placeholder ?? "").setValue(String(current)).onChange(save);
+				onBlur(t.inputEl);
+			});
 		}
 	}
 }
