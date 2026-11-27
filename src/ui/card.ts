@@ -60,11 +60,12 @@ export function optionLabel(text: string, start: number | undefined, end: number
 
 /**
  * "Suggested: licence (noun sense, 62% sure)", "Suggested: keep it as it is (already correct)", or null without a
- * suggestion. The parentheses are left out when there is neither a reason nor a confidence.
+ * suggestion. The parentheses are left out when there is neither a reason nor a confidence. A short suggestion
+ * shows in place, as its chip does (optionLabel); `text` is the note's text.
  */
-export function suggestionText(item: ReviewItem): string | null {
+export function suggestionText(item: ReviewItem, text: string): string | null {
 	if (item.suggestion == null) return null;
-	const what = item.suggestion === KEEP ? "keep it as it is" : item.suggestion;
+	const what = item.suggestion === KEEP ? "keep it as it is" : optionLabel(text, item.start, item.end, item.suggestion);
 	const why = [item.reason?.trim(), item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
 		.filter(Boolean)
 		.join(", ");
@@ -100,7 +101,7 @@ export function renderCard(
 	}
 	if (explain) card.createDiv({ cls: "prosefix-card-explain", text: explain });
 
-	const suggestion = suggestionText(item);
+	const suggestion = suggestionText(item, note.text);
 	if (suggestion) card.createDiv({ cls: "prosefix-card-suggestion", text: suggestion });
 
 	// One wrapping row: options, then Keep and Edit…. Each accessible name ends with its key.

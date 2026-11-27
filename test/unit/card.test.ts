@@ -8,24 +8,34 @@ function question(over: Partial<ReviewItem>): ReviewItem {
 
 describe("suggestionText", () => {
 	it("gives the suggestion with its reason and confidence", () => {
-		expect(suggestionText(question({ suggestion: "licence", reason: "noun sense", confidence: 0.62 })))
+		expect(suggestionText(question({ suggestion: "licence", reason: "noun sense", confidence: 0.62 }), ""))
 			.toBe("Suggested: licence (noun sense, 62% sure)");
 	});
 
 	it("leaves out what is missing", () => {
-		expect(suggestionText(question({ suggestion: "licence", reason: "", confidence: null }))).toBe("Suggested: licence");
-		expect(suggestionText(question({ suggestion: "licence", confidence: 0.5 }))).toBe("Suggested: licence (50% sure)");
+		expect(suggestionText(question({ suggestion: "licence", reason: "", confidence: null }), "")).toBe("Suggested: licence");
+		expect(suggestionText(question({ suggestion: "licence", confidence: 0.5 }), "")).toBe("Suggested: licence (50% sure)");
 	});
 
 	it("words KEEP plainly, with its reason", () => {
-		expect(suggestionText(question({ suggestion: "KEEP", reason: "noun sense", confidence: null })))
+		expect(suggestionText(question({ suggestion: "KEEP", reason: "noun sense", confidence: null }), ""))
 			.toBe("Suggested: keep it as it is (noun sense)");
-		expect(suggestionText(question({ suggestion: "KEEP", reason: "", confidence: null })))
+		expect(suggestionText(question({ suggestion: "KEEP", reason: "", confidence: null }), ""))
 			.toBe("Suggested: keep it as it is");
 	});
 
+	it("shows a short suggestion in place, like its chip", () => {
+		const text = "She called it \u201cthe best weekend\u201d, and meant it.";
+		const start = text.indexOf("\u201d,");
+		const item = question({ start, end: start + 2, suggestion: "\u201d,", reason: "not part of the quote", confidence: 0.74 });
+		expect(suggestionText(item, text)).toBe("Suggested: \u2026weekend\u201d, and\u2026 (not part of the quote, 74% sure)");
+		expect(suggestionText({ ...item, suggestion: "KEEP" }, text)).toBe("Suggested: keep it as it is (not part of the quote, 74% sure)");
+		const word = text.indexOf("best");
+		expect(suggestionText(question({ start: word, end: word + 4, suggestion: "finest" }), text)).toBe("Suggested: finest");
+	});
+
 	it("is null without a suggestion", () => {
-		expect(suggestionText(question({ suggestion: null }))).toBeNull();
+		expect(suggestionText(question({ suggestion: null }), "")).toBeNull();
 	});
 });
 
