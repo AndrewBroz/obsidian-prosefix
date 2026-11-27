@@ -136,6 +136,56 @@ export async function obsidianVersion(): Promise<string> {
 	return browser.executeObsidian(({ obsidian }) => obsidian.apiVersion);
 }
 
+/** The fake prosefix the specs run instead of the real one (see test/fixtures/fake-prosefix). */
+export const FAKE_PROSEFIX = path.resolve("test/fixtures/fake-prosefix/prosefix");
+
+/** The plugin's per-device settings, as the plugin keeps them. */
+export interface LocalSettings {
+	prosefixPath: string;
+	extraPath: string;
+	extraEnv: string;
+}
+
+/**
+ * Stores the per-device settings under the plugin's local-storage keys, and in the running plugin, which reads them
+ * only when it loads.
+ */
+export async function setLocal(local: LocalSettings) {
+	await browser.executeObsidian(({ app }, id, local) => {
+		app.saveLocalStorage("prosefix-path", local.prosefixPath);
+		app.saveLocalStorage("prosefix-extra-path", local.extraPath);
+		app.saveLocalStorage("prosefix-extra-env", local.extraEnv);
+		const plugins = (app as unknown as { plugins: { plugins: Record<string, { local: LocalSettings }> } }).plugins;
+		const plugin = plugins.plugins[id];
+		if (plugin) plugin.local = { ...local };
+	}, PLUGIN_ID, local);
+}
+
+/**
+ * Points the plugin at the fake prosefix, with its state (calls.log, cache.json, config.toml) in `stateDir` and any
+ * other FAKE_PROSEFIX_* variables in `env`. The extra PATH is this Node's folder, so the fake's `#!/usr/bin/env node`
+ * finds a current Node whatever else is on the PATH.
+ */
+export async function useFakeProsefix(stateDir: string, env: Record<string, string> = {}) {
+	const lines = Object.entries({ FAKE_PROSEFIX_STATE: stateDir, ...env }).map(([k, v]) => `${k}=${v}`);
+	await setLocal({ prosefixPath: FAKE_PROSEFIX, extraPath: path.dirname(process.execPath), extraEnv: lines.join("\n") });
+}
+
+/** The first element matching `selector` whose text contains `text`. Waits for one to appear. */
+export async function byText(selector: string, text: string): Promise<WebdriverIO.Element> {
+	let found: WebdriverIO.Element | undefined;
+	await browser.waitUntil(async () => {
+		for (const el of await browser.$$(selector)) {
+			if ((await el.getText()).includes(text)) {
+				found = el;
+				return true;
+			}
+		}
+		return false;
+	}, { timeoutMsg: `no ${selector} with text "${text}"` });
+	return found as WebdriverIO.Element;
+}
+
 /** Whether `version` is at least `min` (dotted numbers), for specs that only apply to newer Obsidian. */
 export function atLeast(version: string, min: string): boolean {
 	const a = version.split(".").map(Number), b = min.split(".").map(Number);

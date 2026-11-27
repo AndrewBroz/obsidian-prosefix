@@ -1,0 +1,105 @@
+# prosefix for Obsidian
+
+This plugin runs [prosefix](https://github.com/andrewbroz/prosefix) on your notes. prosefix fixes spelling, style,
+typos and punctuation in Markdown. It applies the fixes it is sure of. It asks you about the rest.
+
+The plugin shows those questions in a side panel. You answer each one with a click or a key. You can also accept
+every suggestion at once, look over every change, and undo a run.
+
+The plugin works on macOS only for now. On other systems it loads, says so, and runs nothing.
+
+## Install
+
+1. In Obsidian, open **Settings → Community plugins**, search for **prosefix**, install it and turn it on.
+2. Open the prosefix panel from the ribbon icon or the command **prosefix: Open panel**. The panel guides you
+   through setup, one step at a time.
+3. Paste the one command the panel shows into Terminal and press Return:
+
+   ```
+   brew install andrewbroz/tap/prosefix
+   ```
+
+   It installs prosefix and the tools it uses. If you don't have Homebrew yet, the panel first shows the command
+   that installs it. The panel notices when each command has finished and moves on by itself.
+4. Choose a language model, or skip this step. prosefix asks the model about the cases its rules can't settle.
+   Without one, it leaves those cases to you.
+
+If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
+
+## Use
+
+Run prosefix in any of these ways:
+
+- the command **Fix current note**;
+- the command **Fix a folder…**, which fixes every note in the folder and the folders inside it;
+- **Fix with prosefix** in the menu of a note or folder in the file list;
+- the buttons at the top of the panel.
+
+Before each run, a dialog asks which English to use, the style guide, and whether to use the language model. Turn on
+"Don't show this again" to skip it. Settings has the same choices.
+
+After a run, the panel shows how many changes were applied and lists the open questions by note. Each card shows
+the sentence with the words in question marked. It also shows the language model's suggestion, if there is one.
+
+- Click an option to choose it, **Keep** to leave the words as they are, or **Edit…** to write your own words.
+- Click a card to open the note with the words highlighted.
+- **Review all** lists every change the run applied.
+- **Accept without reviewing (may contain errors)** takes the language model's suggestion for every open
+  question. Questions without a suggestion stay open. It is also a command.
+
+prosefix remembers your answers. A later run doesn't ask the same question again.
+
+### Keys
+
+These keys work while the panel has focus. They are not global hotkeys.
+
+| Key | What it does |
+|---|---|
+| `1`–`9` | Choose that option |
+| `K` | Keep the words as they are |
+| `E` | Write your own words |
+| `J` or `↓` | Next question |
+| `↑` | Previous question |
+
+The plugin sets no hotkeys of its own. You can add some under **Settings → Hotkeys**.
+
+## Undo
+
+- **Undo run** puts back every note the run changed.
+- **Undo this note**, next to each note in the panel and in Review all, puts back one note.
+
+If you edited a note after the run, the plugin leaves it alone and asks first. "Restore anyway" also undoes your
+edits. The plugin keeps what it needs for the last 10 runs.
+
+## Settings
+
+- **Defaults:** which English to use (match the note, US or UK), the style guide, whether to use the language
+  model, and whether to ask before each run.
+- **Language model:** the model prosefix uses now, and **Change model** to choose another one.
+- **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.
+- **Advanced:** checks to skip, how many notes to work on at once, how long to wait for the language model, where
+  prosefix is, extra folders to search for it, and extra environment variables for prosefix. The last three stay
+  on this device and don't sync.
+
+## Disclosures
+
+- **Programs outside the vault.** The plugin runs prosefix, a program installed outside your vault. prosefix runs
+  its own tools: Vale, LanguageTool and typos.
+- **Files outside the vault.** The plugin asks prosefix to save your language model choice. prosefix writes it to
+  its config file, `~/.config/prosefix/config.toml`. Your API key is stored there too, readable only by your
+  user (mode 0600). The plugin itself never stores the key. It passes the key to prosefix on standard input.
+- **Files in the vault.** Before the plugin changes a note, it keeps a copy for undo. The copies are under the
+  plugin's folder in your vault's config folder, in `plugins/prosefix/runs`.
+- **Network.**
+  - prosefix sends the text of the notes you fix to the language model you choose: OpenAI, Anthropic,
+    OpenRouter, or Ollama on this Mac. Under Other, it can be any server whose address you enter.
+  - LanguageTool runs on this Mac. prosefix talks to it on 127.0.0.1.
+  - The plugin itself talks only to Ollama on this Mac (127.0.0.1:11434). It asks Ollama which models it has.
+    When you click Download, it asks Ollama to download that model from Ollama's registry.
+- **Accounts and costs.** OpenAI, Anthropic and OpenRouter need an account and an API key. They may charge for
+  each request. Ollama is free.
+- **No telemetry.** The plugin collects nothing and sends nothing about you or your use.
+
+## License
+
+[MIT](LICENSE)

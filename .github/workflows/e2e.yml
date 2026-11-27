@@ -1,8 +1,8 @@
 name: E2E tests
 
 # End-to-end tests in real Obsidian (wdio-obsidian-service), on manifest.json's minAppVersion and the latest release.
-# Follows the service's sample workflow: Xvfb + herbstluftwm for a display, and the Obsidian downloads cached in
-# .obsidian-cache, keyed on the versions under test.
+# They run on macOS: the plugin runs prosefix only there, and shows a notice on other systems. The Obsidian downloads
+# are cached in .obsidian-cache, keyed on the versions under test.
 on:
   push:
     # Branches only: a version tag runs this suite through release.yml, which needs it before publishing.
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       # Actions are pinned to commit SHAs, as in release.yml.
@@ -53,21 +53,8 @@ jobs:
           path: .obsidian-cache
           key: obsidian-cache-${{ runner.os }}-${{ hashFiles('obsidian-versions-lock.txt') }}
 
-      # A virtual display for Obsidian: Xvfb as the server, herbstluftwm as the window manager (some Obsidian features
-      # misbehave without one).
-      - name: Set up a virtual display
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -q -y xvfb herbstluftwm
-          export DISPLAY=:99
-          echo "DISPLAY=$DISPLAY" >> "$GITHUB_ENV"
-          Xvfb "$DISPLAY" -screen 0 2560x1440x24 +extension GLX -noreset &
-          sleep 1
-          herbstluftwm &
-          sleep 1
-
       - name: Run the e2e tests
         env:
-          # GitHub's runners have 2 cores.
+          # Two Obsidians at a time fit the macOS runners (3 cores, 7 GB).
           WDIO_MAX_INSTANCES: 2
         run: npm run test:e2e

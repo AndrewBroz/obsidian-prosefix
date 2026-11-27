@@ -1,0 +1,115 @@
+import { browser, expect } from "@wdio/globals";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { after, afterEach, before, describe, it } from "mocha";
+
+import { byText, captureConsole, consoleErrors, PLUGIN_ID, runCommand, setLocal, settle, useFakeProsefix } from "../helpers";
+
+// The guided setup in the panel and the status in settings, against the fake prosefix. The tests follow one user
+// through setup, so they run in order.
+
+const PANEL = ".prosefix-panel";
+/** A made-up key. The fake accepts any key for a hosted provider. */
+const KEY = "sk-e2e-not-a-real-key";
+
+interface Call {
+	argv: string[];
+	stdin: string;
+}
+
+describe("Setup", function() {
+	const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+	let saved: { home?: string; path?: string } = {};
+
+	before(async function() {
+		await captureConsole();
+		// prosefix may be installed on this Mac, in ~/.local/bin or on the PATH. The plugin looks there too, so for
+		// this spec its process gets a HOME without one and a PATH without either.
+		saved = await browser.execute((home) => {
+			const before = { home: process.env.HOME, path: process.env.PATH };
+			process.env.HOME = home;
+			process.env.PATH = "/usr/bin:/bin";
+			return before;
+		}, state);
+	});
+
+	after(async function() {
+		await browser.execute((saved) => {
+			process.env.HOME = saved.home;
+			process.env.PATH = saved.path;
+		}, saved);
+	});
+
+	afterEach(async function() {
+		await settle();
+		expect(await consoleErrors()).toEqual([]);
+	});
+
+	it("shows guided setup when prosefix is missing", async function() {
+		await setLocal({ prosefixPath: "", extraPath: "", extraEnv: "" });
+		await runCommand("open-panel");
+		await expect(browser.$(`${PANEL} h3`)).toHaveText("Install prosefix", { wait: 10_000 });
+		// With Homebrew found, the command names brew by its full path, so it works before brew is on the PATH.
+		const command = browser.$(`${PANEL} .prosefix-command`);
+		await expect(command.$("code")).toHaveText(expect.stringContaining("brew install andrewbroz/tap/prosefix"));
+		await expect(command.$("button")).toHaveText("Copy");
+	});
+
+	it("moves on by itself once prosefix appears", async function() {
+		// The next step chooses the language model, as this doctor report has none.
+		await useFakeProsefix(state, { FAKE_PROSEFIX_DOCTOR: "doctor-no-model" });
+		await expect(browser.$(`${PANEL} h3`)).toHaveText("Choose a language model", { wait: 5000 });
+	});
+
+	it("status lists the missing tool", async function() {
+		await useFakeProsefix(state);
+		await browser.executeObsidian(({ app }, id) => {
+			const setting = (app as unknown as { setting: { open(): void; openTabById(id: string): void } }).setting;
+			setting.open();
+			setting.openTabById(id);
+		}, PLUGIN_ID);
+		// Obsidian 1.15 opens settings in a window of its own, out of the driver's reach, so the page reads the row.
+		const row = () => browser.executeObsidian(({ app }) => {
+			const tab = (app as unknown as { setting: { activeTab: { containerEl: HTMLElement } | null } }).setting.activeTab;
+			const rows = Array.from(tab?.containerEl.querySelectorAll(".prosefix-status-row") ?? []);
+			const found = rows.find((r) => r.textContent?.includes("LanguageTool"));
+			if (!found) return null;
+			return {
+				mark: found.querySelector(".prosefix-status-mark")?.textContent,
+				command: found.querySelector(".prosefix-command code")?.textContent,
+			};
+		});
+		await browser.waitUntil(async () => (await row()) !== null, { timeoutMsg: "no LanguageTool row" });
+		expect(await row()).toEqual({ mark: "✗", command: "brew install languagetool" });
+		await browser.executeObsidian(({ app }) => {
+			(app as unknown as { setting: { close(): void } }).setting.close();
+		});
+	});
+
+	it("model setup tests and saves with the key on stdin", async function() {
+		// The panel still shows the model step from above.
+		await (await byText(`${PANEL} .prosefix-provider`, "OpenAI")).click();
+		await browser.$(`${PANEL} input[type="password"]`).setValue(KEY);
+		await (await byText(`${PANEL} .prosefix-model-body button`, "Test")).click();
+		const select = browser.$(`${PANEL} select.dropdown`);
+		await select.waitForExist();
+		const options = await select.$$("option").map((o) => o.getText());
+		expect(options).toContain("small-1");
+		await select.selectByVisibleText("small-1");
+		await (await byText(`${PANEL} .prosefix-actions button`, "Save")).click();
+		// Saving finishes setup, and the panel moves on to the runs.
+		await browser.$(`${PANEL} .prosefix-runs`).waitForExist();
+
+		const calls = readFileSync(path.join(state, "calls.log"), "utf8").trim().split("\n")
+			.map((line) => JSON.parse(line) as Call);
+		const keyed = calls.filter((c) => c.argv.includes("--key-stdin"));
+		// argv[0] is the call's mode.
+		expect(keyed.map((c) => c.argv[0])).toEqual(expect.arrayContaining(["--check-endpoint", "--setup"]));
+		for (const call of keyed) expect(call.stdin.split("\n")[0]).toBe(KEY);
+		expect(calls.filter((c) => c.argv.some((a) => a.includes(KEY)))).toEqual([]);
+		const config = path.join(state, "config.toml");
+		expect(existsSync(config)).toBe(true);
+		expect(readFileSync(config, "utf8")).toContain('model = "small-1"');
+	});
+});
