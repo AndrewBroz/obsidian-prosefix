@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-	DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, mergeSettings, readControl, saveLocal, validateControl, writeControl,
+	DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
+	validateControl, writeControl,
 	type LocalSettings, type LocalStorage, type Settings,
 } from "../../src/settings";
 
@@ -128,5 +129,17 @@ describe("controls", () => {
 	it("validates the extra environment lines", () => {
 		expect(validateControl("extraEnv", "A=1\n# note\n\nB=2")).toBeUndefined();
 		expect(validateControl("extraEnv", "A=1\nbroken")).toMatch(/broken/);
+	});
+});
+
+describe("rememberRunChoices", () => {
+	it("makes the run dialog's choices the defaults and stops asking", () => {
+		const settings: Settings = { ...DEFAULT_SETTINGS, skip: ["typos"], jobs: 4 };
+		const options = { ...runOptions(settings), english: "uk" as const, style: "oxford" as const, model: "none" as const };
+		rememberRunChoices(settings, options);
+		expect(settings).toEqual({
+			...DEFAULT_SETTINGS, skip: ["typos"], jobs: 4, english: "uk", style: "oxford", model: "none", showRunDialog: false,
+		});
+		expect(runOptions(settings)).toEqual(options);
 	});
 });

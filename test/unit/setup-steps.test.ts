@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ProsefixError } from "../../src/prosefix/cli";
 import type { DoctorReport } from "../../src/prosefix/contract";
 import {
-	nextStep, PROSEFIX_INSTALL, PROSEFIX_UPGRADE, screenFor, upgradeCommand, withBrew, type SetupCheck, type SetupState,
+	nextStep, PROSEFIX_INSTALL, PROSEFIX_UPGRADE, reinstallCommand, screenFor, upgradeCommand, versionFailed,
+	versionProblem, withBrew, type SetupCheck, type SetupState,
 } from "../../src/setup-steps";
 
 function doctor(found: boolean): DoctorReport {
@@ -32,9 +33,6 @@ describe("nextStep", () => {
 		expect(nextStep({ ...ready, version: "0.2.9", doctor: null })).toBe("upgrade");
 	});
 
-	it("asks for an upgrade when the version is unknown", () => {
-		expect(nextStep({ ...ready, version: null, doctor: null })).toBe("upgrade");
-	});
 
 	it("asks for a model when none is found", () => {
 		expect(nextStep({ ...ready, doctor: doctor(false) })).toBe("model");
@@ -65,6 +63,30 @@ describe("withBrew", () => {
 
 	it("leaves other commands alone", () => {
 		expect(withBrew("uv tool install prosefix", "/opt/homebrew/bin/brew")).toBe("uv tool install prosefix");
+	});
+});
+
+describe("versionProblem", () => {
+	it("is a failure when --version failed", () => {
+		const problem = versionProblem(null, new ProsefixError("failed", "prosefix failed.", "Exit code: 1\nboom"));
+		expect(problem).toMatchObject({ kind: "failed", message: "prosefix couldn't report its version.", details: "Exit code: 1\nboom" });
+		expect(versionProblem(null, new Error("spawn EIO"))?.details).toBe("spawn EIO");
+	});
+
+	it("is too old below the minimum version", () => {
+		expect(versionProblem("0.2.9")).toMatchObject({ kind: "too-old", message: "prosefix 0.2.9 is older than this plugin needs." });
+	});
+
+	it("is null for a new enough version", () => {
+		expect(versionProblem("0.3.0")).toBeNull();
+		expect(versionProblem("1.0.0")).toBeNull();
+	});
+});
+
+describe("reinstallCommand", () => {
+	it("uses Homebrew for a prosefix next to brew, uv otherwise", () => {
+		expect(reinstallCommand(check)).toBe("/opt/homebrew/bin/brew reinstall prosefix");
+		expect(reinstallCommand({ ...check, prosefixPath: "/Users/x/.local/bin/prosefix" })).toBe("uv tool install --reinstall prosefix");
 	});
 });
 
@@ -101,6 +123,14 @@ describe("screenFor", () => {
 		const error = new ProsefixError("failed", "prosefix failed.");
 		expect(screenFor({ ...check, doctor: null, error })).toBe("error");
 		expect(screenFor({ ...check, doctor: null, modelSkipped: true, error })).toBe("error");
+	});
+
+	it("shows the error, not the update step, when --version fails", () => {
+		const failed: SetupCheck = { ...check, version: null, doctor: null, error: versionProblem(null, new Error("boom")) };
+		expect(versionFailed(failed)).toBe(true);
+		expect(screenFor(failed)).toBe("error");
+		expect(screenFor({ ...failed, modelSkipped: true })).toBe("error");
+		expect(versionFailed({ ...check, prosefix: false, version: null })).toBe(false);
 	});
 
 	it("shows the update step for a too-old prosefix", () => {

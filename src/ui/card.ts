@@ -1,9 +1,9 @@
 // One open question as a card: where it is, the question, the sentence with the words marked, the model's
 // suggestion, and the answers. Number keys pick the numbered options, so each option shows its number.
-// Also the names the panel and Review all give notes and runs.
 import type { Choice, ReviewItem } from "../prosefix/contract";
-import type { NoteState, Run } from "../runs/model";
+import type { NoteState } from "../runs/model";
 import { questionContext } from "../text";
+import { fileName } from "./labels";
 
 /** prosefix's choice for leaving the text as it is. */
 export const KEEP = "KEEP";
@@ -17,29 +17,6 @@ export interface CardActions {
 	edit: () => void;
 	/** Opens the note and marks the words. */
 	open: () => void;
-}
-
-/** The file name of a vault path. */
-export function fileName(path: string): string {
-	return path.slice(path.lastIndexOf("/") + 1);
-}
-
-/** A note's path within the run's folder, or its file name for a run on one note. */
-export function noteLabel(run: Run, path: string): string {
-	if (!run.isFolder) return fileName(path);
-	const prefix = run.scope === "/" ? "" : `${run.scope}/`;
-	return path.startsWith(prefix) ? path.slice(prefix.length) : path;
-}
-
-/** "1 note", "1,350 changes". */
-export function count(n: number, one: string, many: string): string {
-	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
-}
-
-/** What a run covered: "Drafts/, 38 notes", the vault's name for the whole vault, or the note's name. */
-export function scopeLabel(run: Run, vaultName: string): string {
-	if (!run.isFolder) return fileName(run.scope);
-	return `${run.scope === "/" ? vaultName : run.scope}/, ${count(run.total, "note", "notes")}`;
 }
 
 /**

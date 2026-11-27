@@ -1,9 +1,9 @@
 // Asks for a run's options before prosefix starts. It opens with the defaults from settings; the advanced options
-// stay in settings.
+// stay in settings. With "Don't show this again", the choices become the defaults (rememberRunChoices).
 import { type App, Modal, Setting } from "obsidian";
 import type { English, ModelUse, RunOptions, StyleGuide } from "../prosefix/args";
 import { ENGLISH_LABELS, MODEL_LABELS, runOptions, STYLE_LABELS, type Settings } from "../settings";
-import { fileName } from "./card";
+import { fileName } from "./labels";
 
 export class RunDialog extends Modal {
 	private options: RunOptions;
@@ -40,7 +40,7 @@ export class RunDialog extends Modal {
 			.onChange((v) => (this.options.model = v as ModelUse)));
 		new Setting(el)
 			.setName("Don't show this again")
-			.setDesc("Runs then use these defaults from settings. Turn on \"Ask before each run\" there to see this again.")
+			.setDesc("These choices become the defaults in settings, and later runs use them without asking. Turn on \"Ask before each run\" there to see this again.")
 			.addToggle((t) => t.setValue(false).onChange((v) => (this.dontAskAgain = v)));
 		new Setting(el)
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))

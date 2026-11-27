@@ -5,8 +5,9 @@ import {
 	type SettingDefinitionItem,
 } from "obsidian";
 import type ProsefixPlugin from "./main";
+import { MACOS_ONLY } from "./platform";
 import { providerFor } from "./prosefix/providers";
-import { upgradeCommand, type SetupCheck } from "./setup-steps";
+import type { SetupCheck } from "./setup-steps";
 import {
 	ENGLISH_LABELS, MODEL_LABELS, readControl, STYLE_LABELS, validateControl, writeControl, type ControlKey,
 } from "./settings";
@@ -78,7 +79,16 @@ function describeModel(check: SetupCheck): string {
 	return `${endpoint.model ?? "Unknown model"} with ${where}.`;
 }
 
+/** A section's only row on other platforms, where it runs nothing. */
+function macosOnly(heading: string, name: string): SettingDefinitionGroup {
+	const say: Render = (setting) => {
+		setting.setDesc(MACOS_ONLY);
+	};
+	return { type: "group", heading, items: [{ name, render: say }] };
+}
+
 const languageModel: Section = (tab) => {
+	if (!tab.supported) return macosOnly("Language model", "Current model");
 	const current: Render = (setting) => tab.watch((check) => {
 		setting.setDesc(check ? describeModel(check) : "Checking…");
 	});
@@ -93,10 +103,11 @@ const languageModel: Section = (tab) => {
 };
 
 const status: Section = (tab) => {
+	if (!tab.supported) return macosOnly("Status", "prosefix and its tools");
 	const list: Render = (setting) => {
 		setting.addButton((b) => b.setButtonText("Check again").onClick(() => tab.refresh()));
 		return tab.watch((check) => {
-			if (check) renderStatus(setting.descEl, check.doctor, check.error ?? undefined, upgradeCommand(check));
+			if (check) renderStatus(setting.descEl, check);
 			else setting.descEl.setText("Checking…");
 		});
 	};
@@ -113,6 +124,11 @@ export class ProsefixSettingTab extends PluginSettingTab {
 
 	constructor(app: App, private plugin: ProsefixPlugin) {
 		super(app, plugin);
+	}
+
+	/** Off macOS the sections that run prosefix say so instead. */
+	get supported(): boolean {
+		return this.plugin.supported;
 	}
 
 	/** Shows the check in a row now and after each refresh. Returns the cleanup that stops it. */

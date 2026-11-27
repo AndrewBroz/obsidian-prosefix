@@ -1,0 +1,25 @@
+// The names the panel, Review all and the run dialog give notes and runs, and counts in words.
+import type { Run } from "../runs/model";
+
+/** The file name of a vault path. */
+export function fileName(path: string): string {
+	return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** A note's path within the run's folder, or its file name for a run on one note. */
+export function noteLabel(run: Run, path: string): string {
+	if (!run.isFolder) return fileName(path);
+	const prefix = run.scope === "/" ? "" : `${run.scope}/`;
+	return path.startsWith(prefix) ? path.slice(prefix.length) : path;
+}
+
+/** "1 note", "1,350 changes". */
+export function count(n: number, one: string, many: string): string {
+	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
+
+/** What a run covered: "Drafts/, 38 notes", the vault's name for the whole vault, or the note's name. */
+export function scopeLabel(run: Run, vaultName: string): string {
+	if (!run.isFolder) return fileName(run.scope);
+	return `${run.scope === "/" ? vaultName : run.scope}/, ${count(run.total, "note", "notes")}`;
+}

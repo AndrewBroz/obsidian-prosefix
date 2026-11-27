@@ -3,10 +3,11 @@
 import { ItemView, MarkdownView, Notice, type WorkspaceLeaf } from "obsidian";
 import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
-import { PLAIN_MESSAGES } from "../prosefix/cli";
+import type { ProsefixErrorKind } from "../prosefix/cli";
 import type { Choice, ReviewItem } from "../prosefix/contract";
-import { appliedCount, openQuestions, type NoteState, type Run } from "../runs/model";
-import { count, KEEP, MAX_KEYED, noteLabel, renderCard, scopeLabel } from "./card";
+import { appliedCount, lazyTarget, openQuestions, type NoteState, type Run } from "../runs/model";
+import { KEEP, MAX_KEYED, renderCard } from "./card";
+import { count, noteLabel, scopeLabel } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -18,8 +19,11 @@ export const VIEW_TYPE = "prosefix-panel";
 
 export const LAZY_LABEL = "Accept without reviewing (may contain errors)";
 
-/** Run failures that mean setup is no longer complete, so the panel shows the guided setup again. */
-const SETUP_FAILURES = new Set([PLAIN_MESSAGES["not-found"], PLAIN_MESSAGES["bad-location"], PLAIN_MESSAGES["too-old"]]);
+/**
+ * Run failures that mean setup is no longer complete, so the panel shows the guided setup again. A run checks
+ * prosefix before it starts, so these come only when prosefix goes away during the run.
+ */
+const SETUP_FAILURES = new Set<ProsefixErrorKind>(["not-found", "bad-location", "too-old"]);
 
 /** How long an answered card fades before the panel redraws without it. Matches the 120 ms transition in styles.css. */
 const LEAVE_MS = 120;
@@ -96,10 +100,13 @@ export class ProsefixView extends ItemView {
 		return Promise.resolve();
 	}
 
-	/** The guided setup. It goes straight on to the runs when nothing is missing. */
-	private showSetup(): void {
+	/** The guided setup. It goes straight on to the runs when nothing is missing. A wizard on screen checks again. */
+	showSetup(): void {
+		if (this.wizard) {
+			void this.wizard.render();
+			return;
+		}
 		this.showingRuns = false;
-		this.wizard?.destroy();
 		this.contentEl.empty();
 		const el = this.contentEl.createDiv();
 		el.createDiv({ cls: "prosefix-faint", text: "Checking prosefix…" });
@@ -131,7 +138,7 @@ export class ProsefixView extends ItemView {
 			}
 			const failed = this.plugin.controller.runs.filter((r) => r.state === "failed" && !this.seenFailures.has(r.id));
 			for (const run of failed) this.seenFailures.add(run.id);
-			if (failed.some((r) => r.error && SETUP_FAILURES.has(r.error.message))) this.showSetup();
+			if (failed.some((r) => r.error?.kind && SETUP_FAILURES.has(r.error.kind))) this.showSetup();
 			else this.render();
 		});
 	}
@@ -280,7 +287,8 @@ export class ProsefixView extends ItemView {
 			const { message, details } = plainReason(note.status, note.reason);
 			const line = group.createDiv({ cls: `prosefix-note-status ${NOTE_STATUS[note.status] ?? ""}` });
 			line.createDiv({ text: message });
-			if (details) renderDetails(line, details);
+			const more = details ?? note.details;
+			if (more) renderDetails(line, more);
 		}
 
 		for (const item of note.questions) {
@@ -311,24 +319,31 @@ export class ProsefixView extends ItemView {
 		}
 	}
 
-	/** The lazy button, for the newest run with open questions, and the key hints. */
+	/**
+	 * The key hints while any question is open, and the lazy button for the run lazyTarget picks. Without one it is
+	 * off, with the reason for the newest run with open questions.
+	 */
 	private renderFoot(root: HTMLElement): void {
 		const runs = this.plugin.controller.runs;
-		const run = runs.find((r) => openQuestions(r).length > 0);
-		if (!run) return;
+		const asked = runs.find((r) => openQuestions(r).length > 0);
+		if (!asked) return;
+		const run = lazyTarget(runs);
 		const foot = root.createDiv({ cls: "prosefix-foot" });
-		if (run !== runs[0]) foot.createDiv({ cls: "prosefix-faint", text: `For ${scopeLabel(run, this.app.vault.getName())}` });
+		const shown = run ?? asked;
+		if (shown !== runs[0]) foot.createDiv({ cls: "prosefix-faint", text: `For ${scopeLabel(shown, this.app.vault.getName())}` });
 		const button = foot.createEl("button", { cls: "prosefix-lazy", text: LAZY_LABEL });
-		const suggested = run.hasModel || openQuestions(run).some(({ item }) => item.suggestion != null);
-		if (!suggested) {
+		if (run) {
+			button.addEventListener("click", () => this.plugin.acceptWithoutReview(run));
+		} else {
 			button.disabled = true;
-			if (run.state !== "running") {
-				const why = foot.createDiv({ cls: "prosefix-faint", text: "No suggestions: this run didn't use a language model." });
-				why.id = `prosefix-no-model-${run.id}`;
+			if (asked.state !== "running") {
+				const text = asked.hasModel
+					? "No suggestions: the language model left these questions to you."
+					: "No suggestions: this run didn't use a language model.";
+				const why = foot.createDiv({ cls: "prosefix-faint", text });
+				why.id = `prosefix-no-model-${asked.id}`;
 				button.setAttr("aria-describedby", why.id);
 			}
-		} else {
-			button.addEventListener("click", () => this.plugin.acceptWithoutReview(run));
 		}
 		foot.createDiv({ cls: "prosefix-hint", text: "Keys: 1–9 choose, K keep, E edit, J or ↓ next, ↑ previous." });
 	}

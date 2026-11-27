@@ -3,14 +3,13 @@
 // The API key lives only in its input element. It goes to prosefix on stdin and is never stored or logged.
 import { type App, Modal, Notice } from "obsidian";
 import type ProsefixPlugin from "../main";
-import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
+import { errorDetails, PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { OLLAMA_PICKS, ollamaInstalled, ollamaModels, pullModel } from "../prosefix/ollama";
 import { defaultModel, explainFailure, PROVIDERS, providerFor, sameUrl, type Provider } from "../prosefix/providers";
+import { POLL_MS } from "../setup-steps";
 import { openApp } from "./commands";
-import { errorDetails, renderError } from "./errors";
+import { renderError } from "./errors";
 
-/** Waiting for Ollama to be installed or started checks every 3 seconds, as the setup steps do. */
-const POLL_MS = 3000;
 const OLLAMA_DOWNLOAD = "https://ollama.com/download/mac";
 
 /** The language model prosefix uses now, if any. */

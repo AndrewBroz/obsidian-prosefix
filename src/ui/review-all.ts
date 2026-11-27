@@ -1,7 +1,7 @@
 // "Review all": every change a run applied, grouped by note, for reading. Each note can be undone from here.
 import { type App, Modal } from "obsidian";
 import type { Run } from "../runs/model";
-import { count, noteLabel, scopeLabel } from "./card";
+import { count, noteLabel, scopeLabel } from "./labels";
 
 /** prosefix marks changes that came from the user's answers with this `decided_by`. */
 const BY_USER = "user";

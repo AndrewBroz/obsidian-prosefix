@@ -1,22 +1,15 @@
 // The guided setup, one step per screen, and the status list in settings. A step that waits on a Terminal
 // command checks by itself and moves on when the command has finished.
 import type ProsefixPlugin from "../main";
-import { ProsefixError } from "../prosefix/cli";
-import type { DoctorReport } from "../prosefix/contract";
-import { MIN_VERSION, versionAtLeast } from "../prosefix/locate";
+import { errorDetails, ProsefixError } from "../prosefix/cli";
+import { MIN_VERSION } from "../prosefix/locate";
 import {
-	BREW_INSTALL, PROSEFIX_INSTALL, PROSEFIX_UPGRADE, screenFor, upgradeCommand, withBrew, type Screen, type SetupCheck,
+	BREW_INSTALL, POLL_MS, PROSEFIX_INSTALL, reinstallCommand, screenFor, upgradeCommand, versionFailed, versionProblem,
+	withBrew, type Screen, type SetupCheck,
 } from "../setup-steps";
 import { openApp, renderCommand } from "./commands";
-import { errorDetails, renderDetails, renderError } from "./errors";
+import { renderDetails, renderError } from "./errors";
 import { ModelSetup } from "./model-setup";
-
-
-/**
- * A step waiting on a command checks every 3 seconds: soon enough to feel automatic, and each check only looks
- * for two files and runs prosefix once it is there.
- */
-const POLL_MS = 3000;
 
 function asProsefixError(e: unknown): ProsefixError {
 	return e instanceof ProsefixError ? e : new ProsefixError("failed", "prosefix failed.", errorDetails(e));
@@ -34,18 +27,17 @@ export async function checkSetup(plugin: ProsefixPlugin): Promise<SetupCheck> {
 		const { prosefix: pf, version, versionError } = await plugin.findProsefix();
 		check.prosefix = true;
 		check.prosefixPath = pf.exe;
-		if (version === null) throw versionError;
 		check.version = version;
-		if (!versionAtLeast(check.version, MIN_VERSION)) {
-			check.error = new ProsefixError("too-old", `prosefix ${check.version} is older than this plugin needs.`);
-			return check;
-		}
+		check.error = versionProblem(version, versionError);
+		if (check.error) return check;
 		check.doctor = await pf.doctor();
 	} catch (e) {
 		check.error = asProsefixError(e);
 	}
 	return check;
 }
+
+const REINSTALL_MESSAGE = "prosefix couldn't report its version, so it may be damaged. Paste this command into Terminal to reinstall it.";
 
 /** Display names for the tools prosefix reports. Unknown tools keep prosefix's name. */
 const TOOL_NAMES: Record<string, string> = { vale: "Vale", languagetool: "LanguageTool", typos: "typos" };
@@ -62,13 +54,9 @@ function statusRow(list: HTMLElement, ok: boolean, label: string): HTMLElement {
 	return body;
 }
 
-/**
- * ✓ or ✗ for prosefix, each of its tools and the language model, with what to do for each ✗. `upgrade` is the
- * command that updates this prosefix (see upgradeCommand).
- */
-export function renderStatus(
-	el: HTMLElement, report: DoctorReport | null, error?: ProsefixError, upgrade = PROSEFIX_UPGRADE,
-): void {
+/** ✓ or ✗ for prosefix, each of its tools and the language model, with what to do for each ✗. */
+export function renderStatus(el: HTMLElement, check: SetupCheck): void {
+	const { doctor: report, error } = check;
 	el.empty();
 	const list = el.createDiv({ cls: "prosefix-status" });
 	if (!report) {
@@ -82,7 +70,10 @@ export function renderStatus(
 			renderError(body, "Nothing is at the prosefix location set under Advanced. Fix it there, or clear it to find prosefix automatically.", error.details);
 		} else if (error?.kind === "too-old") {
 			body.createDiv({ text: `${error.message} Paste this command into Terminal to update it.` });
-			renderCommand(body, upgrade);
+			renderCommand(body, upgradeCommand(check));
+		} else if (versionFailed(check)) {
+			renderError(body, REINSTALL_MESSAGE, error?.details);
+			renderCommand(body, reinstallCommand(check));
 		} else if (error) {
 			renderError(body, "prosefix couldn't report its setup. Check again in a moment.", error.details || error.message);
 		}
@@ -182,7 +173,8 @@ export class SetupWizard {
 		else if (screen === "location") this.showLocation(root, check);
 		else if (screen === "error") this.showError(root, check);
 		else this.showModel(root);
-		if (WAITING.includes(screen)) this.startPolling();
+		// A reinstall is a Terminal command too.
+		if (WAITING.includes(screen) || versionFailed(check)) this.startPolling();
 	}
 
 	private showBrew(root: HTMLElement): void {
@@ -225,6 +217,13 @@ export class SetupWizard {
 	}
 
 	private showError(root: HTMLElement, check: SetupCheck): void {
+		if (versionFailed(check)) {
+			root.createEl("h3", { text: "Reinstall prosefix" });
+			renderError(root, REINSTALL_MESSAGE, check.error?.details);
+			renderCommand(root, reinstallCommand(check));
+			this.terminalButton(root);
+			return;
+		}
 		root.createEl("h3", { text: "prosefix didn't answer" });
 		renderError(root, "prosefix couldn't report its setup. Check again in a moment.", check.error?.details || check.error?.message);
 		this.checkAgain(root);

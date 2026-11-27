@@ -5,20 +5,18 @@ import { Notice, normalizePath, Platform, Plugin, TFile, TFolder, type Workspace
 import { MACOS_ONLY } from "./platform";
 import { Prosefix, ProsefixError } from "./prosefix/cli";
 import type { RunOptions } from "./prosefix/args";
-import {
-	buildEnv, findExecutable, MAC_DIRS, MIN_VERSION, parseEnvLines, searchPath, versionAtLeast,
-} from "./prosefix/locate";
+import { buildEnv, findExecutable, MAC_DIRS, parseEnvLines, searchPath } from "./prosefix/locate";
 import { VersionCache } from "./prosefix/version-cache";
 import { ObsidianNoteIO } from "./runs/obsidian-io";
 import { RunController } from "./runs/controller";
-import { openQuestions, type Run } from "./runs/model";
+import { lazyTarget, openQuestions, type Run } from "./runs/model";
 import { RunStore } from "./runs/store";
 import {
-	DEFAULT_SETTINGS, loadLocal, mergeSettings, runOptions, saveLocal, type LocalSettings, type Settings,
+	DEFAULT_SETTINGS, loadLocal, mergeSettings, rememberRunChoices, runOptions, saveLocal, type LocalSettings, type Settings,
 } from "./settings";
 import { ProsefixSettingTab } from "./settings-tab";
-import { count } from "./ui/card";
-import { errorDetails } from "./ui/errors";
+import { versionProblem } from "./setup-steps";
+import { count } from "./ui/labels";
 import { highlightField } from "./ui/highlight";
 import { FolderSuggestModal } from "./ui/modals";
 import { LAZY_LABEL, ProsefixView, VIEW_TYPE } from "./ui/panel";
@@ -53,7 +51,8 @@ export default class ProsefixPlugin extends Plugin {
 			new Notice(MACOS_ONLY);
 			return;
 		}
-		await this.controller.load();
+		// Reading the saved runs waits until Obsidian has opened, so it doesn't slow the start.
+		this.app.workspace.onLayoutReady(() => void this.controller.load());
 	}
 
 	override onunload(): void {
@@ -104,18 +103,11 @@ export default class ProsefixPlugin extends Plugin {
 		}
 	}
 
-	/**
-	 * A prosefix new enough for this plugin. An older one is a "too-old" error, so no run starts with it. As in
-	 * setup, a prosefix that can't report its version counts as too old: it predates the contract.
-	 */
+	/** A prosefix this plugin can use. One that is too old or can't report its version throws, as in setup. */
 	async prosefix(): Promise<Prosefix> {
 		const { prosefix, version, versionError } = await this.findProsefix();
-		if (version === null) {
-			throw new ProsefixError("too-old", "prosefix couldn't report its version.", errorDetails(versionError));
-		}
-		if (!versionAtLeast(version, MIN_VERSION)) {
-			throw new ProsefixError("too-old", `prosefix ${version} is older than this plugin needs.`);
-		}
+		const problem = versionProblem(version, versionError);
+		if (problem) throw problem;
 		return prosefix;
 	}
 
@@ -135,9 +127,24 @@ export default class ProsefixPlugin extends Plugin {
 		return leaf;
 	}
 
-	/** Every way to run prosefix comes here: it asks for the options first when the settings say so. */
+	/** Shows the guided setup in the panel. */
+	async showSetup(): Promise<void> {
+		const view = (await this.activateView())?.view;
+		if (view instanceof ProsefixView) view.showSetup();
+	}
+
+	/**
+	 * Every way to run prosefix comes here: it asks for the options first when the settings say so. Without a
+	 * usable prosefix it shows the setup instead, so no run is stored and no undo slot is used.
+	 */
 	async fix(target: { path: string; isFolder: boolean }): Promise<void> {
 		if (!this.guard()) return;
+		try {
+			await this.prosefix();
+		} catch {
+			await this.showSetup();
+			return;
+		}
 		const options = await this.askOptions(target);
 		if (!options) return;
 		const run = this.controller.start(target, options);
@@ -151,7 +158,7 @@ export default class ProsefixPlugin extends Plugin {
 		return new Promise((resolve) => {
 			const dialog = new RunDialog(this.app, target, this.settings, (options, dontAskAgain) => {
 				if (dontAskAgain) {
-					this.settings.showRunDialog = false;
+					rememberRunChoices(this.settings, options);
 					void this.saveSettings();
 				}
 				resolve(options);
@@ -160,12 +167,13 @@ export default class ProsefixPlugin extends Plugin {
 		});
 	}
 
-	/** Sends every suggestion of `run`, or of the newest run with open questions. Questions without one stay open. */
+	/** Sends every suggestion of `run`, or of the run lazyTarget picks. Questions without one stay open. */
 	acceptWithoutReview(run?: Run): void {
 		if (!this.guard()) return;
-		const target = run ?? this.controller.runs.find((r) => openQuestions(r).length > 0);
+		const target = run ?? lazyTarget(this.controller.runs);
 		if (!target) {
-			new Notice("No open questions.");
+			const open = this.controller.runs.some((r) => openQuestions(r).length > 0);
+			new Notice(open ? "No open question has a suggestion." : "No open questions.");
 			return;
 		}
 		const { withoutSuggestion: n } = this.controller.acceptSuggestions(target.id);

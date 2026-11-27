@@ -94,6 +94,12 @@ export function runOptions(settings: Settings): RunOptions {
 	return { english, style, model, skip: [...skip], jobs, timeout };
 }
 
+/** "Don't show this again" in the run dialog: its choices become the defaults, and runs stop asking. */
+export function rememberRunChoices(settings: Settings, options: RunOptions): void {
+	const { english, style, model } = options;
+	Object.assign(settings, { english, style, model, showRunDialog: false });
+}
+
 /** The keys of the settings controls: every setting, plus the three per-device ones. */
 export type ControlKey = keyof Settings | keyof LocalSettings;
 

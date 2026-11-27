@@ -455,8 +455,7 @@ button.prosefix-quiet:hover {
 	font-size: var(--font-ui-small);
 }
 
-/* Options, Keep and Edit… share one wrapping row. Tight padding keeps two short options and both quiet buttons on
-   one line in a 300px sidebar. */
+/* Options, Keep and Edit… share one wrapping row. */
 .prosefix-answers {
 	display: flex;
 	flex-wrap: wrap;
@@ -465,6 +464,7 @@ button.prosefix-quiet:hover {
 	margin-top: var(--size-2-1);
 }
 
+/* Tight padding on the buttons keeps two short options and both quiet buttons on one line in a 300px sidebar. */
 .prosefix-answers button.prosefix-quiet {
 	padding: var(--size-2-1) var(--size-2-2);
 }

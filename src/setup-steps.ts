@@ -1,7 +1,7 @@
 // Which setup step comes next, and the commands it shows.
 // Kept free of runtime imports from obsidian so vitest can load it.
 import { dirname } from "node:path";
-import type { ProsefixError } from "./prosefix/cli";
+import { errorDetails, ProsefixError } from "./prosefix/cli";
 import type { DoctorReport } from "./prosefix/contract";
 import { MIN_VERSION, versionAtLeast } from "./prosefix/locate";
 
@@ -9,6 +9,13 @@ import { MIN_VERSION, versionAtLeast } from "./prosefix/locate";
 export const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
 export const PROSEFIX_INSTALL = "brew install andrewbroz/tap/prosefix";
 export const PROSEFIX_UPGRADE = "brew upgrade prosefix";
+export const PROSEFIX_REINSTALL = "brew reinstall prosefix";
+
+/**
+ * A step waiting on a Terminal command, or on Ollama, checks every 3 seconds: soon enough to feel automatic, and
+ * each check only looks for a few files and runs prosefix once it is there.
+ */
+export const POLL_MS = 3000;
 
 export type SetupStep = "brew" | "prosefix" | "upgrade" | "model" | "ready";
 
@@ -23,8 +30,8 @@ export interface SetupState {
 
 export function nextStep(s: SetupState): SetupStep {
 	if (!s.prosefix) return s.brew ? "prosefix" : "brew";
-	// A prosefix that can't report its version predates the contract.
-	if (!s.version || !versionAtLeast(s.version, MIN_VERSION)) return "upgrade";
+	// A prosefix whose `--version` failed isn't old but broken: screenFor shows the error.
+	if (s.version !== null && !versionAtLeast(s.version, MIN_VERSION)) return "upgrade";
 	if (!s.doctor?.endpoint.found && !s.modelSkipped) return "model";
 	return "ready";
 }
@@ -46,10 +53,33 @@ export function withBrew(command: string, brewPath: string | null): string {
 }
 
 /** Homebrew links its programs next to brew. A prosefix anywhere else came from uv. */
-export function upgradeCommand(check: SetupCheck): string {
+function fromBrew(check: SetupCheck): boolean {
 	const brewDir = check.brewPath ? dirname(check.brewPath) : null;
-	const fromBrew = brewDir !== null && check.prosefixPath !== null && dirname(check.prosefixPath) === brewDir;
-	return fromBrew ? withBrew(PROSEFIX_UPGRADE, check.brewPath) : "uv tool upgrade prosefix";
+	return brewDir !== null && check.prosefixPath !== null && dirname(check.prosefixPath) === brewDir;
+}
+
+/** The command that updates this prosefix. */
+export function upgradeCommand(check: SetupCheck): string {
+	return fromBrew(check) ? withBrew(PROSEFIX_UPGRADE, check.brewPath) : "uv tool upgrade prosefix";
+}
+
+/** The command that installs this prosefix again, for one that fails to start. */
+export function reinstallCommand(check: SetupCheck): string {
+	return fromBrew(check) ? withBrew(PROSEFIX_REINSTALL, check.brewPath) : "uv tool install --reinstall prosefix";
+}
+
+/** Why a prosefix that was found can't be used, or null. A failed `--version` gives a null version and its error. */
+export function versionProblem(version: string | null, versionError?: unknown): ProsefixError | null {
+	if (version === null) return new ProsefixError("failed", "prosefix couldn't report its version.", errorDetails(versionError));
+	if (!versionAtLeast(version, MIN_VERSION)) {
+		return new ProsefixError("too-old", `prosefix ${version} is older than this plugin needs.`);
+	}
+	return null;
+}
+
+/** prosefix is there, but `--version` failed. Reinstalling it is the fix. */
+export function versionFailed(s: SetupState): boolean {
+	return s.prosefix && s.version === null;
 }
 
 /** What the wizard shows: a step, or a screen for a wrong prosefix location or a prosefix that fails. */
