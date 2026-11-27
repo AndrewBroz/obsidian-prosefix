@@ -74,6 +74,9 @@ export default class ProsefixPlugin extends Plugin {
 		const exe = await findExecutable(
 			"prosefix", searchPath(process.env, this.extraPath(), homedir()), this.local.prosefixPath || undefined,
 		);
+		if (!exe && this.local.prosefixPath) {
+			throw new ProsefixError("bad-location", "Nothing at the prosefix location set under Advanced.", this.local.prosefixPath);
+		}
 		if (!exe) throw new ProsefixError("not-found", "prosefix was not found.");
 		return new Prosefix(exe, env);
 	}

@@ -6,7 +6,11 @@ import type {
 } from "./contract";
 import { parseVersion } from "./locate";
 
-export type ProsefixErrorKind = "not-found" | "failed" | "bad-output" | "cancelled";
+/**
+ * `bad-location`: the location set under Advanced points nowhere and prosefix isn't elsewhere.
+ * `too-old`: the version found is below MIN_VERSION.
+ */
+export type ProsefixErrorKind = "not-found" | "bad-location" | "too-old" | "failed" | "bad-output" | "cancelled";
 
 export class ProsefixError extends Error {
 	/** The exit code and stderr, for a "Show details" section. */
@@ -34,7 +38,8 @@ interface Spawn {
 
 export class Prosefix {
 	constructor(
-		private exe: string,
+		/** The executable's path. */
+		readonly exe: string,
 		private env: NodeJS.ProcessEnv,
 		private cwd?: string,
 	) {}

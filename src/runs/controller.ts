@@ -25,6 +25,8 @@ const RESTORED = "Restored.";
 
 const MESSAGES: Record<ProsefixError["kind"], string> = {
 	"not-found": "prosefix isn't installed, or the plugin can't find it.",
+	"bad-location": "The prosefix location set under Advanced in settings is wrong. Fix it, or clear it.",
+	"too-old": "This plugin needs a newer prosefix. Open the panel to update it.",
 	failed: "prosefix stopped with an error.",
 	"bad-output": "prosefix sent something the plugin doesn't understand. It may need an update.",
 	cancelled: "The run was cancelled.",

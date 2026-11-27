@@ -5,11 +5,19 @@ import {
 	type SettingDefinitionItem,
 } from "obsidian";
 import type ProsefixPlugin from "./main";
+import { providerFor } from "./prosefix/providers";
 import { readControl, validateControl, writeControl, type ControlKey } from "./settings";
+import { ModelModal } from "./ui/model-setup";
+import { checkSetup, renderStatus, type SetupCheck } from "./ui/setup";
 
 type Item = NonNullable<SettingDefinitionGroup["items"]>[number];
-/** Takes the tab so Task 6's language model and status sections can reach the plugin and re-render. */
+/** Takes the tab so the language model and status sections can reach the plugin and re-render. */
 type Section = (tab: ProsefixSettingTab) => SettingDefinitionGroup;
+/**
+ * A custom row. It takes only the setting, unlike Obsidian's render callback, so display() can call it before 1.13,
+ * which has no SettingGroup. It may return a cleanup.
+ */
+type Render = (setting: Setting) => void | (() => void);
 
 /** An item for a control in the settings. `validate` comes from the key. */
 function control(
@@ -64,12 +72,88 @@ const advanced: Section = () => ({
 	],
 });
 
-/** In display order. The "Language model" and "Status" sections go between the two. */
-const SECTIONS: Section[] = [defaults, advanced];
+/** The current model, as "model with Provider", or the URL for an unknown provider. */
+function describeModel(check: SetupCheck): string {
+	const endpoint = check.doctor?.endpoint;
+	if (!endpoint?.found) return check.doctor ? "None chosen." : "Unknown until prosefix runs. See Status below.";
+	const provider = providerFor(endpoint.url);
+	const where = provider && provider.id !== "other" ? provider.name : endpoint.url;
+	return `${endpoint.model ?? "Unknown model"} with ${where}.`;
+}
+
+const languageModel: Section = (tab) => {
+	const current: Render = (setting) => tab.watch((check) => {
+		setting.setDesc(check ? describeModel(check) : "Checking…");
+	});
+	return {
+		type: "group",
+		heading: "Language model",
+		items: [
+			{ name: "Current model", render: current },
+			{ name: "Change model", desc: "Choose a provider and a model.", action: () => tab.changeModel() },
+		],
+	};
+};
+
+const status: Section = (tab) => {
+	const list: Render = (setting) => {
+		setting.addButton((b) => b.setButtonText("Check again").onClick(() => tab.refresh()));
+		return tab.watch((check) => {
+			if (check) renderStatus(setting.descEl, check.doctor, check.error ?? undefined);
+			else setting.descEl.setText("Checking…");
+		});
+	};
+	return { type: "group", heading: "Status", items: [{ name: "prosefix and its tools", render: list }] };
+};
+
+/** In display order. */
+const SECTIONS: Section[] = [defaults, languageModel, status, advanced];
 
 export class ProsefixSettingTab extends PluginSettingTab {
+	/** One setup check serves every row while the tab is open. */
+	private check: Promise<SetupCheck> | null = null;
+	private watchers = new Set<(check: SetupCheck | null) => void>();
+
 	constructor(app: App, private plugin: ProsefixPlugin) {
 		super(app, plugin);
+	}
+
+	/** Shows the check in a row now and after each refresh. Returns the cleanup that stops it. */
+	watch(fill: (check: SetupCheck | null) => void): () => void {
+		this.watchers.add(fill);
+		this.fill(fill);
+		return () => {
+			this.watchers.delete(fill);
+		};
+	}
+
+	/** Checks the setup again and refills every watching row. */
+	refresh(): void {
+		this.check = null;
+		for (const fill of this.watchers) this.fill(fill);
+	}
+
+	private fill(fill: (check: SetupCheck | null) => void): void {
+		fill(null);
+		const check = (this.check ??= checkSetup(this.plugin));
+		// A refresh while this check runs makes its result stale.
+		void check.then((result) => {
+			if (this.check === check && this.watchers.has(fill)) fill(result);
+		});
+	}
+
+	changeModel(): void {
+		void (this.check ??= checkSetup(this.plugin)).then((check) => {
+			const endpoint = check.doctor?.endpoint;
+			const current = { url: endpoint?.url ?? null, model: endpoint?.model ?? null };
+			new ModelModal(this.app, this.plugin, current, () => this.refresh()).open();
+		});
+	}
+
+	override hide(): void {
+		this.check = null;
+		this.watchers.clear();
+		super.hide();
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -91,11 +175,27 @@ export class ProsefixSettingTab extends PluginSettingTab {
 		if (requireApiVersion("1.13.0")) return;
 		const { containerEl } = this;
 		containerEl.empty();
+		this.watchers.clear();
 		for (const section of SECTIONS) {
 			const group = section(this);
 			if (group.heading) new Setting(containerEl).setName(group.heading).setHeading();
-			for (const item of group.items ?? []) if ("control" in item && item.control) this.renderControl(item);
+			for (const item of group.items ?? []) {
+				if ("control" in item && item.control) this.renderControl(item);
+				else if ("render" in item && item.render) this.renderCustom(item.name, item.render as Render);
+				else if ("action" in item && item.action) this.renderAction(item.name, item.desc, item.action);
+			}
 		}
+	}
+
+	private renderCustom(name: string, render: Render): void {
+		// The rows' cleanups only stop their watching, which display() and hide() clear for all rows.
+		render(new Setting(this.containerEl).setName(name));
+	}
+
+	private renderAction(name: string, desc: string | DocumentFragment | undefined, action: (el: HTMLElement, index: number) => void): void {
+		const setting = new Setting(this.containerEl).setName(name);
+		if (desc) setting.setDesc(desc);
+		setting.addButton((b) => b.setButtonText(name).onClick(() => action(b.buttonEl, 0)));
 	}
 
 	private renderControl(item: Item & { control: SettingControl }): void {

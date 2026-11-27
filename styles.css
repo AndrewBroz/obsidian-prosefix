@@ -1,0 +1,225 @@
+/* prosefix. Every class starts with prosefix-, and colours come from Obsidian's CSS variables. */
+
+/* Errors: the message, then stderr and exit codes behind "Show details". */
+.prosefix-error {
+	color: var(--text-error);
+	margin: var(--size-4-1) 0;
+}
+
+.prosefix-details summary {
+	color: var(--text-muted);
+	cursor: var(--cursor);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-details pre {
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
+	user-select: text;
+	max-height: 12em;
+	overflow: auto;
+}
+
+.prosefix-faint {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-faint-link {
+	display: inline-block;
+	margin-top: var(--size-4-2);
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-faint-link:hover {
+	color: var(--text-muted);
+}
+
+/* A command to paste into Terminal, with Copy on its right. */
+.prosefix-command {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-1) var(--size-4-1) var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background-color: var(--background-secondary);
+}
+
+.prosefix-command code {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+	user-select: text;
+	background: none;
+}
+
+/* The guided setup: one step per screen. */
+.prosefix-setup {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-1);
+}
+
+.prosefix-setup h3 {
+	margin: var(--size-4-1) 0 0;
+}
+
+.prosefix-setup > .prosefix-command,
+.prosefix-setup > div:not(.prosefix-faint):not(.prosefix-waiting) {
+	align-self: stretch;
+}
+
+.prosefix-waiting {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-pulse {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+	animation: prosefix-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes prosefix-pulse {
+	50% {
+		opacity: 0.3;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.prosefix-pulse {
+		animation: none;
+	}
+}
+
+/* Choosing the language model. */
+.prosefix-providers {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-3);
+}
+
+button.prosefix-provider {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: flex-start;
+	gap: var(--size-2-1);
+	height: auto;
+	padding: var(--size-4-2);
+	text-align: start;
+	white-space: normal;
+}
+
+button.prosefix-provider.is-selected {
+	box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+.prosefix-provider-name {
+	font-weight: var(--font-semibold);
+}
+
+.prosefix-provider-blurb {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.prosefix-model-body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.prosefix-model-body p {
+	margin: 0;
+}
+
+.prosefix-model-body > div {
+	align-self: stretch;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.prosefix-field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	align-self: stretch;
+}
+
+.prosefix-field > span {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.prosefix-actions {
+	display: flex;
+	gap: var(--size-4-2);
+}
+
+.prosefix-picks {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+}
+
+.prosefix-pick {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+}
+
+.prosefix-pick-name {
+	font-family: var(--font-monospace);
+}
+
+.prosefix-progress {
+	align-self: stretch;
+	width: 100%;
+	accent-color: var(--interactive-accent);
+}
+
+/* The status list in settings. */
+.prosefix-status {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-1);
+}
+
+.prosefix-status-row {
+	display: flex;
+	gap: var(--size-4-2);
+	color: var(--text-normal);
+}
+
+.prosefix-status-body {
+	flex: 1;
+	min-width: 0;
+}
+
+.prosefix-status-mark.mod-ok {
+	color: var(--text-success);
+}
+
+.prosefix-status-mark.mod-missing {
+	color: var(--text-error);
+}

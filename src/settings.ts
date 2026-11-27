@@ -11,10 +11,13 @@ export interface Settings {
 	skip: string[];
 	jobs: number | null;
 	timeout: number | null;
+	/** Set when the user chose "Skip for now" at the model step of setup. */
+	modelSkipped: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
 	english: "detect", style: "", model: "auto", showRunDialog: true, skip: [], jobs: null, timeout: null,
+	modelSkipped: false,
 };
 
 export interface LocalSettings {
@@ -73,6 +76,7 @@ export function mergeSettings(saved: unknown): Settings {
 		skip: Array.isArray(s.skip) && s.skip.every((x) => typeof x === "string") ? [...s.skip] : [],
 		jobs: positive(s.jobs) ? s.jobs : d.jobs,
 		timeout: positive(s.timeout) ? s.timeout : d.timeout,
+		modelSkipped: typeof s.modelSkipped === "boolean" ? s.modelSkipped : d.modelSkipped,
 	};
 }
 
