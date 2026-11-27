@@ -64,6 +64,7 @@ jobs:
           subject-path: |
             main.js
             manifest.json
+            styles.css
       - name: Generate release notes
         run: |
           PREV_TAG=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || echo "")
@@ -77,7 +78,8 @@ jobs:
         with:
           body_path: release_notes.md
           fail_on_unmatched_files: true
-          # Obsidian's community directory takes only these assets (styles.css is optional).
+          # The assets Obsidian installs from a release. The plugin has styles, so styles.css goes too.
           files: |
             main.js
             manifest.json
+            styles.css
