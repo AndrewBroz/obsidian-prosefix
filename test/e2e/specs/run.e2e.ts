@@ -106,6 +106,18 @@ async function newestId(): Promise<string | undefined> {
 	return browser.executeObsidian(({ app }, id) => (app as unknown as Host).plugins.plugins[id]?.controller.runs[0]?.id, PLUGIN_ID);
 }
 
+/**
+ * Waits until the newest run's summary reads `text`, or contains it with `part`. It reads in one step in the page:
+ * the panel may redraw between two reads, which replaces the element a test is holding.
+ */
+async function summarySays(text: string, part = false) {
+	await browser.waitUntil(async () => {
+		const said = await browser.execute((selector) => document.querySelector(selector)?.textContent?.trim() ?? "",
+			`${NEWEST} .prosefix-applied`);
+		return part ? said.includes(text) : said === text;
+	}, { timeoutMsg: `the run's summary didn't say "${text}"` });
+}
+
 /** Waits until a run newer than the one with id `before` has ended, and the panel has drawn it. */
 async function nextRunEnds(before: string | undefined) {
 	await browser.waitUntil(() => browser.executeObsidian(({ app }, id, before) => {
@@ -189,7 +201,7 @@ describe("Runs", function() {
 		await browser.$(`${NEWEST} .prosefix-applied`).waitForExist();
 
 		await expect(browser.$(`${NEWEST} .prosefix-run-title`)).toHaveText("Drafts/, 4 notes");
-		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 3 changes applied");
+		await summarySays("✓ 3 changes applied");
 		const names = await browser.$$(`${NEWEST} .prosefix-note-name`).map((el) => el.getText());
 		expect(names).toEqual(["broken.md", "essay.md", "notes.md", "off.md"]);
 		await expect(browser.$(`${NEWEST} .prosefix-note-status.mod-error`)).toHaveText(
@@ -271,10 +283,10 @@ describe("Runs", function() {
 			await nextRunEnds(before);
 		};
 		await fixEssay();
-		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 2 changes applied");
+		await summarySays("✓ 2 changes applied");
 		// The second run finds nothing to change, and the same questions open.
 		await fixEssay();
-		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ No changes applied yet");
+		await summarySays("✓ No changes applied yet");
 		expect(await openKeys()).toContain(PRACTISE_KEY);
 	});
 
@@ -370,6 +382,8 @@ describe("Runs", function() {
 		await browser.$(".modal-container .modal-title").waitForExist();
 		await settle(500);
 		expect(await browser.$$(".modal-container").length).toBe(1);
+		const names = await browser.$$(".modal-container .setting-item-name").map((n) => n.getText());
+		expect(names.slice(0, 2)).toEqual(["English variety", "Style guide"]);
 		await browser.keys("Escape");
 		await browser.$(".modal-container").waitForExist({ reverse: true });
 		await browser.executeObsidian(({ app }, id) => {
@@ -419,7 +433,7 @@ describe("Runs", function() {
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.original);
 		await noticeShown("Restored 2 notes.");
 		// The run now says it was undone, with no check mark and no claim that nothing was needed.
-		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("Undone. The notes are as they were before the run.");
+		await summarySays("Undone. The notes are as they were before the run.");
 		await expect(browser.$(`${NEWEST} .prosefix-applied .prosefix-check`)).not.toExist();
 	});
 
@@ -476,7 +490,7 @@ describe("Runs", function() {
 		/** Fixes Undo/late.md and opens Review all. */
 		async function reviewLate() {
 			await fixPath("Undo/late.md");
-			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("7 changes applied"));
+			await summarySays("7 changes applied", true);
 			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
 			await browser.$(MODAL).waitForExist();
 		}
@@ -519,14 +533,14 @@ describe("Runs", function() {
 			await expect(browser.$(`${MODAL} .prosefix-change-undone .prosefix-tag`)).toHaveText("Undone");
 			expect(await rows()).toHaveLength(7);
 			await expect(browser.$(`${MODAL} .prosefix-note-head .prosefix-faint`)).toHaveText("6 changes, 1 undone");
-			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("6 changes applied, 1 undone"));
+			await summarySays("6 changes applied, 1 undone", true);
 
 			await undoRowTo("awake", "Redo");
 			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === LATE.output, {
 				timeoutMsg: "the change was not redone",
 			});
 			await expect(browser.$(`${MODAL} .prosefix-change-undone`)).not.toExist();
-			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("7 changes applied"));
+			await summarySays("7 changes applied", true);
 		});
 
 		it("keeps an undone change undone when a question in the note is answered", async function() {
@@ -633,6 +647,57 @@ describe("Runs", function() {
 			}
 		});
 
+		it("a click on a mark keeps its popover open until a click elsewhere or Escape", async function() {
+			const TOOLTIP = ".prosefix-mark-tooltip";
+			await fixAndOpenLate();
+			await browser.waitUntil(async () => (await marked()).length === 6, { timeoutMsg: "the changes weren't marked" });
+			await (await byText(MARKS, "awake")).click();
+			await expect(browser.$(TOOLTIP)).toHaveText(expect.stringContaining("'Awke' is a typo for 'awake'."));
+			// A hover popover closes as soon as the mouse moves off the mark. A pinned one stays.
+			await browser.$(`${ACTIVE_LEAF} .inline-title`).moveTo();
+			await expect(browser.$(TOOLTIP)).toExist();
+
+			// Its buttons work, and it stays open with the change's new state.
+			await browser.$(TOOLTIP).$("button=Undo").click();
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === LATE.output.replace("awake", "awke"), {
+				timeoutMsg: "the change was not undone",
+			});
+			await browser.$(TOOLTIP).$("button=Redo").click();
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === LATE.output, {
+				timeoutMsg: "the change was not redone",
+			});
+			await expect(browser.$(TOOLTIP).$("button=Undo")).toExist();
+
+			await browser.keys("Escape");
+			await expect(browser.$(TOOLTIP)).not.toExist();
+
+			await (await byText(MARKS, "awake")).click();
+			await expect(browser.$(TOOLTIP)).toExist();
+			await browser.$(`${ACTIVE_LEAF} .inline-title`).click();
+			await expect(browser.$(TOOLTIP)).not.toExist();
+		});
+
+		it("the panel hides every mark in the note", async function() {
+			const LABEL = "Hide marks in this note";
+			// One read of the panel, which may redraw between separate reads.
+			const offered = () => browser.execute((selector, label) =>
+				[...document.querySelectorAll(selector)].some((b) => b.textContent === label),
+			`${NEWEST} .prosefix-run-actions button`, LABEL);
+			await fixAndOpenLate();
+			await browser.waitUntil(async () => (await marked()).length === 6, { timeoutMsg: "the changes weren't marked" });
+			expect(await offered()).toBe(true);
+			// The button shows only while the note shows marks.
+			await showMarks(false);
+			try {
+				await browser.waitUntil(async () => !(await offered()), { timeoutMsg: "the button stayed with marks off" });
+			} finally {
+				await showMarks(true);
+			}
+			await (await byText(`${NEWEST} .prosefix-run-actions button`, LABEL)).click();
+			await browser.waitUntil(async () => (await marked()).length === 0, { timeoutMsg: "the marks stayed" });
+			await browser.waitUntil(async () => !(await offered()), { timeoutMsg: "the button stayed" });
+		});
+
 		it("clicking a change in Review all shows it in the note", async function() {
 			await fixPath("Undo/late.md");
 			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
@@ -725,7 +790,7 @@ describe("Runs", function() {
 			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "CRLF", isFolder: true });
 		}, PLUGIN_ID);
 		await nextRunEnds(before);
-		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 1 change applied");
+		await summarySays("✓ 1 change applied");
 		await expect(browser.$(`${NEWEST} .prosefix-note-status`)).not.toExist();
 		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.output.replace(/\r\n/g, "\n"));
 

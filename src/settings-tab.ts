@@ -9,7 +9,7 @@ import { MACOS_ONLY } from "./platform";
 import { providerFor } from "./prosefix/providers";
 import type { SetupCheck } from "./setup-steps";
 import {
-	ENGLISH_LABELS, MODEL_LABELS, readControl, STYLE_LABELS, validateControl, writeControl, type ControlKey,
+	ENGLISH_LABELS, ENGLISH_NAME, MODEL_LABELS, readControl, STYLE_LABELS, validateControl, writeControl, type ControlKey,
 } from "./settings";
 import { ModelModal } from "./ui/model-setup";
 import { checkSetup, renderStatus } from "./ui/setup";
@@ -34,7 +34,7 @@ const defaults: Section = () => ({
 	type: "group",
 	heading: "Defaults",
 	items: [
-		control("english", "English", "Which spelling to use.", { type: "dropdown", options: ENGLISH_LABELS }),
+		control("english", ENGLISH_NAME, "Which spelling and conventions to follow: US or UK English.", { type: "dropdown", options: ENGLISH_LABELS }),
 		control("style", "Style guide", "The rules for punctuation and capitalization. Automatic uses Chicago for US English and Oxford for UK English.", {
 			type: "dropdown", options: STYLE_LABELS,
 		}),

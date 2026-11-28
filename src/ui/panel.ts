@@ -7,7 +7,7 @@ import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
 import { appliedCount, lazyTarget, modelFailure, openQuestions, undoneCount, type AppliedChange, type NoteState, type Run } from "../runs/model";
 import { MAX_KEYED, NO_ANSWER_REASONS, renderCard } from "./card";
-import { appliedSummary, changeText, count, NOT_FORGOTTEN, noteLabel, scopeLabel, UNDONE } from "./labels";
+import { appliedSummary, changeText, count, HIDE_NOTE_MARKS, NOT_FORGOTTEN, noteLabel, scopeLabel, UNDONE } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -126,7 +126,7 @@ export class ProsefixView extends ItemView {
 	}
 
 	/** Changes come in bursts, one per note, so they are drawn once per frame, after any card has faded out. */
-	private schedule(): void {
+	schedule(): void {
 		if (this.frame !== null || this.fadeTimer !== null) return;
 		this.frame = window.requestAnimationFrame(() => {
 			this.frame = null;
@@ -296,6 +296,9 @@ export class ProsefixView extends ItemView {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Undo run" })
 				.addEventListener("click", () => void this.oneUndo(() => this.undoRun(run)));
 		}
+		// A folder run has this button on each note instead.
+		const only = run.notes[0];
+		if (!run.isFolder && only) this.hideButton(actions, run, only);
 		const failure = modelFailure(run);
 		if (failure) {
 			const box = el.createDiv({ cls: "prosefix-faint" });
@@ -309,6 +312,13 @@ export class ProsefixView extends ItemView {
 			box.createDiv({ text: "Some fixes were skipped because a tool is missing. Settings shows what to install." });
 			renderDetails(box, run.skipped.map((s) => `${s.what}: ${s.why}`).join("\n"));
 		}
+	}
+
+	/** The button that hides the run's marks in a note, like the one on a mark's popover. */
+	private hideButton(el: HTMLElement, run: Run, note: NoteState): void {
+		if (run.state === "running" || !this.plugin.marks.canHide(run, note)) return;
+		el.createEl("button", { cls: "prosefix-quiet", text: HIDE_NOTE_MARKS })
+			.addEventListener("click", () => this.plugin.marks.hideNote(run, note));
 	}
 
 	private renderNote(el: HTMLElement, run: Run, note: NoteState): void {
@@ -325,6 +335,7 @@ export class ProsefixView extends ItemView {
 				head.createEl("button", { cls: "prosefix-quiet", text: "Undo this note" })
 					.addEventListener("click", () => void this.oneUndo(() => this.undoNote(run, note.path)));
 			}
+			this.hideButton(head, run, note);
 		}
 		if (note.status === "skipped" || note.status === "error" || note.status === "conflict") {
 			const { message, details } = plainReason(note.status, note.reason);

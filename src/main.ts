@@ -98,8 +98,11 @@ export default class ProsefixPlugin extends Plugin {
 	}
 
 	saveSettings(): Promise<void> {
-		// Turning the marks off or on shows at once.
+		// Turning the marks off or on shows at once, in the notes and in the panel's buttons.
 		this.marks.refresh();
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+			if (leaf.view instanceof ProsefixView) leaf.view.schedule();
+		}
 		return this.saveData(this.settings);
 	}
 

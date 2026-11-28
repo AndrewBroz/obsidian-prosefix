@@ -2,7 +2,7 @@
 // note opens, and when the setting changes. A note's marks are its newest run's changes, found in the editor's text.
 import { MarkdownView, Notice, type Plugin } from "obsidian";
 import type { ChangeUndo, RunController } from "../runs/controller";
-import type { Run } from "../runs/model";
+import type { NoteState, Run } from "../runs/model";
 import { editorView } from "./highlight";
 import { NOT_UNDONE } from "./labels";
 import { setMarks, type ChangeMark, type MarkActions } from "./marks";
@@ -64,7 +64,18 @@ export class MarkSync implements MarkActions {
 	}
 
 	hideAll(mark: ChangeMark): void {
-		const note = this.controller.runs.find((r) => r.id === mark.runId)?.notes.find((n) => n.path === mark.path);
-		this.controller.hideMarks(mark.runId, mark.path, note?.changes ?? []);
+		const run = this.controller.runs.find((r) => r.id === mark.runId);
+		const note = run?.notes.find((n) => n.path === mark.path);
+		if (run && note) this.hideNote(run, note);
+	}
+
+	/** Whether the note shows this run's marks: the setting is on, the run is the note's newest, and some aren't hidden. */
+	canHide(run: Run, note: NoteState): boolean {
+		return this.enabled() && newestRunOf(this.controller.runs, note.path) === run && note.changes.some((c) => !c.hidden);
+	}
+
+	/** Hides all the marks of the run's changes in the note. */
+	hideNote(run: Run, note: NoteState): void {
+		this.controller.hideMarks(run.id, note.path, note.changes);
 	}
 }
