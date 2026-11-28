@@ -469,11 +469,11 @@ describe("Runs", function() {
 				.map(async (c) => `${await c.$("del").getText()} → ${await c.$("ins").getText()}`);
 		}
 
-		/** Clicks Undo on the row whose new text is `text`. */
-		async function undoRowTo(text: string) {
+		/** Clicks Undo, or `button`, on the row whose new text is `text`. */
+		async function undoRowTo(text: string, button = "Undo") {
 			for (const row of await browser.$(MODAL).$$(".prosefix-changes li")) {
 				if ((await row.$("ins").getText()) === text) {
-					await row.$("button=Undo").click();
+					await row.$(`button=${button}`).click();
 					return;
 				}
 			}
@@ -496,9 +496,36 @@ describe("Runs", function() {
 			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === expected, {
 				timeoutMsg: "the change was not undone",
 			});
-			await browser.waitUntil(async () => (await rows()).length === 6, { timeoutMsg: "the row stayed" });
-			await expect(browser.$(`${MODAL} .prosefix-note-head .prosefix-faint`)).toHaveText("6 changes");
-			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("6 changes applied"));
+			// The row stays, marked undone, with Redo.
+			await expect(browser.$(`${MODAL} .prosefix-change-undone button`)).toHaveText("Redo");
+			await expect(browser.$(`${MODAL} .prosefix-change-undone .prosefix-tag`)).toHaveText("Undone");
+			expect(await rows()).toHaveLength(7);
+			await expect(browser.$(`${MODAL} .prosefix-note-head .prosefix-faint`)).toHaveText("6 changes, 1 undone");
+			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("6 changes applied, 1 undone"));
+
+			await undoRowTo("awake", "Redo");
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === LATE.output, {
+				timeoutMsg: "the change was not redone",
+			});
+			await expect(browser.$(`${MODAL} .prosefix-change-undone`)).not.toExist();
+			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("7 changes applied"));
+		});
+
+		it("keeps an undone change undone when a question in the note is answered", async function() {
+			await reviewLate();
+			await undoRowTo("awake");
+			await browser.$(`${MODAL} .prosefix-change-undone`).waitForExist();
+			await browser.keys("Escape");
+			await browser.$(MODAL).waitForExist({ reverse: true });
+			await (await byText(`${NEWEST} .prosefix-card[data-card$="|Undo/late.md|7a1d2c3b4e5f60718293a4b5"] button`, "practice")).click();
+			await idle();
+			const expected = LATE.output.replace("awake", "awke").replace("practise", "practice");
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === expected, {
+				timeoutMsg: "the answer wasn't applied, or the undone change came back",
+			});
+			// The afterEach closes Review all.
+			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
+			await browser.$(MODAL).waitForExist();
 		});
 
 		it("leaves a change edited since the run, and says why", async function() {
@@ -511,7 +538,7 @@ describe("Runs", function() {
 			}, edited);
 			await undoRowTo("awake");
 			await expect(browser.$(`${MODAL} .prosefix-change-said`)).toHaveText(
-				"This part of the note has changed since the run, so this change can't be undone on its own. Edit the note by hand instead.",
+				"This part of the note has changed since the run, so this change can't be undone or redone on its own. Edit the note by hand instead.",
 			);
 			expect(await noteText("Undo/late.md")).toBe(edited);
 			expect(await rows()).toHaveLength(7);
@@ -559,7 +586,15 @@ describe("Runs", function() {
 			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === expected, {
 				timeoutMsg: "the change was not undone",
 			});
-			await browser.waitUntil(async () => (await marked()).length === 5, { timeoutMsg: "the mark stayed" });
+			// The original word is marked faintly, with Redo.
+			await browser.waitUntil(async () => (await browser.$$(`${MARKS}-undone`).map((m) => m.getText())).join() === "awke", {
+				timeoutMsg: "the undone change wasn't marked",
+			});
+			await (await byText(`${MARKS}-undone`, "awke")).moveTo();
+			await browser.$(".prosefix-mark-tooltip").$("button=Redo").click();
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === LATE.output, {
+				timeoutMsg: "the change was not redone",
+			});
 		});
 
 		it("drops a mark when its text is edited, and shows none with the setting off", async function() {

@@ -12,7 +12,8 @@ export interface Span {
 /** A change the plugin applied to a note, with where it is now (see places.ts). */
 export interface AppliedChange extends Change {
 	/**
-	 * Where the change's `after` text is in the note as the plugin last wrote it. Null once the plugin can't tell: a
+	 * Where the change's text is in the note as the plugin last wrote it: its `after`, or its `before` once undone.
+	 * Null once the plugin can't tell: a
 	 * re-run rewrote that text, or the user had edited it before one. Runs saved before per-change undo have none.
 	 */
 	place?: Span | null;
@@ -21,6 +22,13 @@ export interface AppliedChange extends Change {
 	trail?: string;
 	/** True once the user hid the change's mark in the note. */
 	hidden?: boolean;
+	/** True once the user undid the change. It stays listed, with `place` on its `before` text, so it can be redone. */
+	undone?: boolean;
+	/**
+	 * The key prosefix gave the keep that stops later runs making the change again (prosefix 0.4.0). Missing while
+	 * the change is applied, or when prosefix couldn't record the keep.
+	 */
+	keep?: string;
 }
 
 export type NoteStatus = "changed" | "unchanged" | "skipped" | "error" | "conflict";
@@ -34,6 +42,11 @@ export interface NoteState {
 	details?: string;
 	/** The changes in the note, without the ones a merged change supersedes (appliedOnly). */
 	changes: AppliedChange[];
+	/**
+	 * The keys of the answers given to this note in this run. Undoing the note or the run tells prosefix to forget
+	 * them, with the changes' keeps. Missing in runs saved before.
+	 */
+	answered?: string[];
 	questions: ReviewItem[];
 	notes: ReviewItem[];
 	/** Indexes into `notes`. */
@@ -74,7 +87,11 @@ export interface Run {
 }
 
 export function appliedCount(run: Run): number {
-	return run.notes.reduce((sum, n) => sum + n.changes.length, 0);
+	return run.notes.reduce((sum, n) => sum + n.changes.filter((c) => !c.undone).length, 0);
+}
+
+export function undoneCount(run: Run): number {
+	return run.notes.reduce((sum, n) => sum + n.changes.filter((c) => c.undone).length, 0);
 }
 
 export function openQuestions(run: Run): Array<{ note: NoteState; item: ReviewItem }> {

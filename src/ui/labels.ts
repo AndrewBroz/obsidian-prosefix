@@ -1,6 +1,6 @@
 // The names the panel, Review all and the run dialog give notes and runs, and counts in words.
 import { RESTORED, type ChangeUndo } from "../runs/controller";
-import { appliedCount, openQuestions, type AppliedChange, type Run } from "../runs/model";
+import { appliedCount, openQuestions, undoneCount, type AppliedChange, type Run } from "../runs/model";
 
 /** The file name of a vault path. */
 export function fileName(path: string): string {
@@ -29,13 +29,16 @@ export function scopeLabel(run: Run, vaultName: string): string {
 export const UNDONE = "Undone. The notes are as they were before the run.";
 
 /**
- * The line under a finished run: "3 changes applied", "No changes applied yet" while questions are open (an answer
+ * The line under a finished run: "3 changes applied" (", 1 undone" when the user undid some), "2 changes undone"
+ * when every change was undone, "No changes applied yet" while questions are open (an answer
  * may still change the note), "No changes needed" for a run that checked its notes and found nothing to change, and
  * UNDONE once Undo restored its notes. Empty otherwise, such as when a note failed: its own line says what happened.
  */
 export function appliedSummary(run: Run): string {
 	const applied = appliedCount(run);
-	if (applied > 0) return `${count(applied, "change", "changes")} applied`;
+	const undone = undoneCount(run);
+	if (applied > 0) return `${count(applied, "change", "changes")} applied${undone > 0 ? `, ${undone.toLocaleString()} undone` : ""}`;
+	if (undone > 0) return `${count(undone, "change", "changes")} undone`;
 	if (run.state !== "done") return "";
 	if (run.notes.some((n) => n.reason === RESTORED)) return UNDONE;
 	if (openQuestions(run).length > 0) return "No changes applied yet";
@@ -55,10 +58,16 @@ export function changeText(change: AppliedChange): { before: string; after: stri
 	return { before: `${lead}${change.before}${trail}`, after: `${lead}${change.after}${trail}` };
 }
 
-/** Why a change wasn't undone, by what undoing it did. A change that was undone leaves the list. */
+/** Why a change wasn't undone or redone, by what the click did. */
 export const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
-	moved: "This part of the note has changed since the run, so this change can't be undone on its own. Edit the note by hand instead.",
+	moved: "This part of the note has changed since the run, so this change can't be undone or redone on its own. Edit the note by hand instead.",
 	busy: "Your answers to this note are still being applied. Try again in a moment.",
-	conflict: "The note changed while this was being undone. Try again.",
+	conflict: "The note changed meanwhile. Try again.",
 	missing: "The note was moved or deleted.",
 };
+
+/** Under an undone change that prosefix couldn't be told to keep, such as with a prosefix before 0.4.0. */
+export const NOT_KEPT = "prosefix may make this change again the next time it runs on this note.";
+
+/** After undoing a note or a run when prosefix couldn't be told to forget the answers given in it. */
+export const NOT_FORGOTTEN = "prosefix couldn't be told to forget your answers and undos from this run, so later runs may still use them.";

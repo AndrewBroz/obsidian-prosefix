@@ -186,7 +186,7 @@ describe("fake prosefix", () => {
 		const decided = run(["--decide"], { input: body, state });
 		expect(decided.status).toBe(0);
 		const result = JSON.parse(decided.stdout) as DecideResult;
-		expect(result).toEqual({ written: 1, caches: [join(state, "cache.json")] });
+		expect(result).toEqual({ written: 1, forgotten: 0, keys: ["3b9e0c1d2a4f5e6a7b8c9d0e"], caches: [join(state, "cache.json")] });
 		writeFileSync(path, first?.output ?? "");
 		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
 		const remaining = second?.review?.filter(isQuestion) ?? [];

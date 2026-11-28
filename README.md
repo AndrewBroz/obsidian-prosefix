@@ -55,7 +55,7 @@ prosefix remembers your answers. A later run doesn't ask the same question again
 
 In live preview and source mode, the changes from a note's latest run are marked in the note. A thin bar marks
 where text was deleted. Point at a mark to see what the text was and why it changed. From there you can undo
-the change, hide its mark, or hide every mark in the note. A mark goes away when you edit its words. Reading view
+the change, hide its mark, or hide every mark in the note. An undone change keeps a faint mark, with Redo. A mark goes away when you edit its words. Reading view
 shows no marks. To turn them off, use **Mark changes in notes** in Settings.
 
 ### Keys
@@ -77,12 +77,17 @@ The plugin sets no hotkeys of its own. You can add some under **Settings → Hot
 - **Undo run** puts back every note the run changed.
 - **Undo this note** puts back one note. It is next to each note in Review all, and next to each note the panel
   lists for a folder run.
-- **Undo** next to a change in Review all undoes that change alone. The note's other changes stay. prosefix makes
-  the change again if it runs on the note again, as it does when you answer another question in that note.
+- **Undo** next to a change in Review all, or on its mark in the note, undoes that change alone. The note's other
+  changes stay. The change stays listed as undone, with **Redo** to make it again. prosefix remembers the undo, so
+  later runs on the note leave that text as it is. (This needs prosefix 0.4.0 or later. With an older prosefix,
+  Review all says it may make the change again.)
+
+Undo this note and Undo run reverse the whole run: they put the text back, and prosefix forgets the answers and undos
+you gave in that run. Answers from earlier runs stay.
 
 If you edited a note after the run, the plugin leaves it alone and asks first. "Restore anyway" also undoes your
-edits. A single change can still be undone after edits elsewhere in the note. If you edited the change itself, or
-the words right around it, the plugin leaves it and says so. The plugin keeps what it needs for the last 10 runs.
+edits. A single change can still be undone or redone after edits elsewhere in the note. If you edited the change
+itself, or the words right around it, the plugin leaves it and says so. The plugin keeps what it needs for the last 10 runs.
 
 ## Settings
 

@@ -20,6 +20,7 @@ export interface ChangeMark {
 /** What the marks' buttons do. The plugin supplies them. */
 export interface MarkActions {
 	undo(mark: ChangeMark): void;
+	redo(mark: ChangeMark): void;
 	hide(mark: ChangeMark): void;
 	hideAll(mark: ChangeMark): void;
 }
@@ -39,11 +40,15 @@ class DeletionWidget extends WidgetType {
 }
 
 const markDecoration = Decoration.mark({ class: "prosefix-change-mark" });
+/** An undone change's text: the original words, marked faintly so the change can be found and redone. */
+const undoneDecoration = Decoration.mark({ class: "prosefix-change-mark prosefix-change-mark-undone" });
 const deletionDecoration = Decoration.widget({ widget: new DeletionWidget(), side: 1 });
 
 function decorations(marks: ChangeMark[]): DecorationSet {
-	return Decoration.set(marks.map((m) =>
-		m.from === m.to ? deletionDecoration.range(m.from) : markDecoration.range(m.from, m.to)), true);
+	return Decoration.set(marks.map((m) => {
+		if (m.from === m.to) return deletionDecoration.range(m.from);
+		return (m.change.undone ? undoneDecoration : markDecoration).range(m.from, m.to);
+	}), true);
 }
 
 /**
@@ -82,12 +87,15 @@ function tooltipDom(mark: ChangeMark, actions: MarkActions): HTMLElement {
 	edit.createEl("del", { text: before });
 	edit.createSpan({ cls: "prosefix-faint", text: "→" });
 	edit.createEl("ins", { text: after });
-	if (mark.change.reason) dom.createDiv({ cls: "prosefix-faint", text: mark.change.reason });
+	const why = dom.createDiv({ cls: "prosefix-faint" });
+	if (mark.change.undone) why.createSpan({ cls: "prosefix-tag", text: "Undone" });
+	if (mark.change.reason) why.appendText(mark.change.reason);
 	const buttons = dom.createDiv({ cls: "prosefix-mark-actions" });
 	const button = (text: string, act: (m: ChangeMark) => void): void => {
 		buttons.createEl("button", { cls: "prosefix-quiet", text }).addEventListener("click", () => act(mark));
 	};
-	button("Undo", (m) => actions.undo(m));
+	if (mark.change.undone) button("Redo", (m) => actions.redo(m));
+	else button("Undo", (m) => actions.undo(m));
 	button("Hide", (m) => actions.hide(m));
 	button("Hide all in this note", (m) => actions.hideAll(m));
 	return dom;

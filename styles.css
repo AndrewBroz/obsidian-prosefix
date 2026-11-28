@@ -649,6 +649,13 @@ button.prosefix-lazy {
 	background-color: hsla(var(--color-accent-hsl), 0.12);
 }
 
+/* An undone change: the original words, marked faintly so it can be found and redone. */
+.prosefix-change-mark-undone {
+	border-bottom-style: dashed;
+	border-bottom-width: 1px;
+	background-color: transparent;
+}
+
 /* Where text was deleted. */
 .prosefix-change-mark-deleted {
 	display: inline-block;
@@ -679,6 +686,11 @@ button.prosefix-lazy {
 	flex-wrap: wrap;
 	gap: var(--size-4-1);
 	margin-top: var(--size-4-1);
+}
+
+.prosefix-change-undone .prosefix-change del,
+.prosefix-change-undone .prosefix-change ins {
+	opacity: 0.6;
 }
 
 .prosefix-change-said {
