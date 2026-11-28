@@ -66,6 +66,15 @@ export class RunStore {
 		return folders.map((f) => f.slice(f.lastIndexOf("/") + 1)).sort();
 	}
 
+	/** The saved run, or null when its folder has no readable run.json. */
+	private async readRun(id: string): Promise<Run | null> {
+		try {
+			return JSON.parse(await this.adapter.read(`${this.runDir(id)}/run.json`)) as Run;
+		} catch {
+			return null;
+		}
+	}
+
 	/**
 	 * Loads the saved runs, newest first. A run that was still running when Obsidian closed is now cancelled,
 	 * and nothing is in flight. A folder with no readable run.json is skipped.
@@ -73,26 +82,28 @@ export class RunStore {
 	async loadRuns(): Promise<Run[]> {
 		const runs: Run[] = [];
 		for (const id of (await this.runIds()).reverse()) {
-			try {
-				const run = JSON.parse(await this.adapter.read(`${this.runDir(id)}/run.json`)) as Run;
-				if (run.state === "running") run.state = "cancelled";
-				for (const note of run.notes) {
-					note.busy = false;
-					note.pendingKeys = [];
-				}
-				runs.push(run);
-			} catch {
-				continue;
+			const run = await this.readRun(id);
+			if (!run) continue;
+			if (run.state === "running") run.state = "cancelled";
+			for (const note of run.notes) {
+				note.busy = false;
+				note.pendingKeys = [];
 			}
+			runs.push(run);
 		}
 		return runs;
 	}
 
-	/** Deletes all but the newest `keep` runs. */
-	async prune(keep = 10): Promise<void> {
-		const ids = await this.runIds();
-		for (const id of ids.slice(0, Math.max(0, ids.length - keep))) {
-			await this.adapter.rmdir(this.runDir(id), true);
+	/**
+	 * Keeps the newest `keep` runs that load, and deletes every other folder. A folder without a readable run.json
+	 * holds no undo record that can be used, so it goes too. The runs in `inUse` are kept and counted: a run in
+	 * progress may have saved a snapshot before its first run.json.
+	 */
+	async prune(keep = 10, inUse: string[] = []): Promise<void> {
+		let kept = 0;
+		for (const id of (await this.runIds()).reverse()) {
+			if (inUse.includes(id) || (kept < keep && (await this.readRun(id)) !== null)) kept++;
+			else await this.adapter.rmdir(this.runDir(id), true);
 		}
 	}
 }

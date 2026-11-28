@@ -167,9 +167,13 @@ export default class ProsefixPlugin extends Plugin {
 		});
 	}
 
-	/** Sends every suggestion of `run`, or of the run lazyTarget picks. Questions without one stay open. */
-	acceptWithoutReview(run?: Run): void {
+	/**
+	 * Sends every suggestion of `run`, or of the run lazyTarget picks. Questions without one stay open. Without a run
+	 * it waits for the saved runs to load first.
+	 */
+	async acceptWithoutReview(run?: Run): Promise<void> {
 		if (!this.guard()) return;
+		if (!run) await this.controller.ready;
 		const target = run ?? lazyTarget(this.controller.runs);
 		if (!target) {
 			const open = this.controller.runs.some((r) => openQuestions(r).length > 0);
@@ -204,7 +208,7 @@ export default class ProsefixPlugin extends Plugin {
 		});
 		this.addCommand({ id: "fix-folder", name: "Fix a folder…", callback: () => this.chooseFolder() });
 		this.addCommand({ id: "open-panel", name: "Open panel", callback: () => void this.activateView() });
-		this.addCommand({ id: "accept-suggestions", name: LAZY_LABEL, callback: () => this.acceptWithoutReview() });
+		this.addCommand({ id: "accept-suggestions", name: LAZY_LABEL, callback: () => void this.acceptWithoutReview() });
 		this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
 			const isFolder = file instanceof TFolder;
 			if (!isFolder && !(file instanceof TFile && file.extension === "md")) return;

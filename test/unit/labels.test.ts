@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../../src/runs/model";
-import { count, noteLabel, scopeLabel } from "../../src/ui/labels";
+import { appliedSummary, count, noteLabel, scopeLabel } from "../../src/ui/labels";
 
 function run(scope: string, isFolder: boolean, total = 1): Run {
 	return { scope, isFolder, total } as Run;
@@ -30,5 +30,26 @@ describe("count", () => {
 	it("words one and many", () => {
 		expect(count(1, "note", "notes")).toBe("1 note");
 		expect(count(1350, "change", "changes")).toBe("1,350 changes");
+	});
+});
+
+describe("appliedSummary", () => {
+	const note = (changes: number, questions: number): Run["notes"][number] =>
+		({
+			changes: Array.from({ length: changes }, () => ({})), questions: Array.from({ length: questions }, () => ({})),
+		}) as Run["notes"][number];
+	const done = (...notes: Run["notes"]): Run => ({ state: "done", notes } as Run);
+
+	it("counts applied changes", () => {
+		expect(appliedSummary(done(note(2, 1), note(1, 0)))).toBe("3 changes applied");
+	});
+
+	it("says no changes applied yet while questions are open", () => {
+		expect(appliedSummary(done(note(0, 2)))).toBe("No changes applied yet");
+	});
+
+	it("says no changes needed only without open questions", () => {
+		expect(appliedSummary(done(note(0, 0)))).toBe("No changes needed");
+		expect(appliedSummary({ state: "cancelled", notes: [note(0, 0)] } as unknown as Run)).toBe("");
 	});
 });

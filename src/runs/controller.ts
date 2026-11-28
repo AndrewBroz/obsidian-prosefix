@@ -93,6 +93,14 @@ export class RunController {
 	private rerunTimeoutMs: number;
 	/** Aborted by `destroy`. It stops re-runs in flight, and later calls do nothing. */
 	private unload = new AbortController();
+	private markReady: () => void = () => undefined;
+	/**
+	 * Resolves once `load` has read the saved runs, or failed to, or the controller is destroyed. Commands that read
+	 * `runs` wait for it, so they don't answer from an empty list.
+	 */
+	readonly ready = new Promise<void>((resolve) => {
+		this.markReady = resolve;
+	});
 
 	constructor(
 		private deps: {
@@ -124,6 +132,7 @@ export class RunController {
 			if (this.runs.includes(run)) this.saveRun(run).catch(() => undefined);
 		}
 		this.unload.abort();
+		this.markReady();
 		for (const batch of this.batches.values()) if (batch.timer) window.clearTimeout(batch.timer);
 		this.batches.clear();
 		for (const abort of this.aborts.values()) abort.abort();
@@ -133,12 +142,16 @@ export class RunController {
 		for (const cb of [...this.listeners]) cb();
 	}
 
-	/** Adds the saved runs. A run started while they load stays. */
+	/** Adds the saved runs. A run started while they load stays. `ready` resolves when it ends, even on failure. */
 	async load(): Promise<void> {
-		const saved = await this.deps.store.loadRuns();
-		const ids = new Set(this.runs.map((r) => r.id));
-		this.runs = [...this.runs, ...saved.filter((r) => !ids.has(r.id))].slice(0, KEEP_RUNS);
-		this.emit();
+		try {
+			const saved = await this.deps.store.loadRuns();
+			const ids = new Set(this.runs.map((r) => r.id));
+			this.runs = [...this.runs, ...saved.filter((r) => !ids.has(r.id))].slice(0, KEEP_RUNS);
+			this.emit();
+		} finally {
+			this.markReady();
+		}
 	}
 
 	private find(runId: string, path?: string): { run?: Run; note?: NoteState } {
@@ -236,7 +249,7 @@ export class RunController {
 		this.runs.splice(KEEP_RUNS);
 		try {
 			await this.saveRun(run);
-			await store.prune(KEEP_RUNS);
+			await store.prune(KEEP_RUNS, this.runs.map((r) => r.id));
 		} finally {
 			this.emit();
 		}
@@ -320,7 +333,8 @@ export class RunController {
 		const result = await io.write(note.path, expectedSha, output);
 		if (result === "conflict") return drop("conflict", CONFLICT);
 		if (result === "missing") return drop("error", MISSING);
-		note.written = sha256(output);
+		// An editor turns "\r\n" into "\n", so what the note holds is the editor's text when it is open.
+		note.written = sha256(io.openEditorText(note.path) ?? output);
 		return true;
 	}
 

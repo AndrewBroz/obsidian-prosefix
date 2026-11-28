@@ -1,0 +1,2 @@
+# The CRLF fixture note must keep its line endings.
+test/e2e/vaults/basic/CRLF/crlf.md -text

@@ -1,0 +1,39 @@
+{
+  "original": "Line one has teh typo.\r\nLine two has a license here.\r\n",
+  "output": "Line one has the typo.\r\nLine two has a license here.\r\n",
+  "changes": [
+    {
+      "id": "s1",
+      "pass": "stylefix",
+      "check": "Spelling.Typo",
+      "start": 13,
+      "end": 16,
+      "line": 1,
+      "before": "teh",
+      "after": "the",
+      "reason": "teh is a misspelling of the",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 2,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "licence or license?",
+      "start": 39,
+      "end": 46,
+      "options": [
+        "licence",
+        "license"
+      ],
+      "suggestion": "licence",
+      "confidence": 0.62,
+      "reason": "noun sense",
+      "key": "5c2e8a0d4b6f1e3a7c9d0b2f"
+    }
+  ]
+}

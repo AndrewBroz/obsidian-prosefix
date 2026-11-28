@@ -3,7 +3,7 @@
 import { isAbsolute, relative, sep } from "node:path";
 import { type App, type Editor, FileSystemAdapter, MarkdownView, normalizePath } from "obsidian";
 import { minimalEdit, sha256 } from "../text";
-import { walkedByProsefix, type NoteIO } from "./notes-io";
+import { editorHolds, editorLineEnds, walkedByProsefix, type NoteIO } from "./notes-io";
 
 /** Obsidian's path for the vault's root folder. */
 const ROOT = "/";
@@ -39,8 +39,12 @@ export class ObsidianNoteIO implements NoteIO {
 		const editor = this.editor(path);
 		if (editor) {
 			const current = editor.getValue();
-			if (sha256(current) !== expectedSha) return "conflict";
-			const edit = minimalEdit(current, text);
+			// The file is read only when the editor's text doesn't match, which is a CRLF note or a real conflict.
+			const matches = sha256(current) === expectedSha || editorHolds(current, expectedSha, await this.app.vault.read(file));
+			if (!matches || editor.getValue() !== current) return "conflict";
+			// The editor holds "\n" line endings. Diffing against the output with them keeps an edit from starting
+			// between a "\r" and its "\n", which the editor would read as two line breaks.
+			const edit = minimalEdit(current, editorLineEnds(text));
 			if (edit) editor.replaceRange(edit.text, editor.offsetToPos(edit.from), editor.offsetToPos(edit.to));
 			return "written";
 		}

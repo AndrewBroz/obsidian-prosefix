@@ -37,7 +37,10 @@ function fixture(name: string): Fixture {
 const ESSAY = fixture("essay");
 const NOTES = fixture("notes");
 /** The vault's texts of the notes the fake changes. */
-const ORIGINALS: Record<string, string> = { "Drafts/essay.md": ESSAY.original, "Drafts/notes.md": NOTES.original };
+const CRLF = fixture("crlf");
+const ORIGINALS: Record<string, string> = {
+	"Drafts/essay.md": ESSAY.original, "Drafts/notes.md": NOTES.original, "CRLF/crlf.md": CRLF.original,
+};
 
 /** The newest run: the one the panel shows first, outside the "Older runs" folds. */
 const NEWEST = ".prosefix-panel .prosefix-runs > .prosefix-run";
@@ -331,5 +334,25 @@ describe("Runs", function() {
 		);
 		// The next test starts from the file's text, so the editor doesn't save the edit later.
 		await setEssayEditor(ESSAY.original);
+	});
+
+	it("fixes a CRLF note open in an editor, and marks its words past the first line", async function() {
+		await openNote("CRLF/crlf.md", "source");
+		// The editor holds the note with "\n" line endings; the file keeps "\r\n" until the editor saves.
+		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.original.replace(/\r\n/g, "\n"));
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "CRLF", isFolder: true });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 1 change applied");
+		await expect(browser.$(`${NEWEST} .prosefix-note-status`)).not.toExist();
+		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.output.replace(/\r\n/g, "\n"));
+
+		await browser.$(`${NEWEST} .prosefix-card[data-card$="|CRLF/crlf.md|5c2e8a0d4b6f1e3a7c9d0b2f"] .prosefix-card-question`).click();
+		const highlight = browser.$(".workspace-leaf .prosefix-highlight");
+		await highlight.waitForExist();
+		await expect(highlight).toHaveText("license");
+
 	});
 });

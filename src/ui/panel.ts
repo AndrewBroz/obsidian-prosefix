@@ -7,13 +7,15 @@ import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
 import { appliedCount, lazyTarget, modelFailure, openQuestions, type NoteState, type Run } from "../runs/model";
 import { MAX_KEYED, renderCard } from "./card";
-import { count, noteLabel, scopeLabel } from "./labels";
+import { appliedSummary, count, noteLabel, scopeLabel } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
 import { EditChoiceModal, UndoConflictModal } from "./modals";
 import { ReviewAllModal } from "./review-all";
 import { SetupWizard } from "./setup";
+import { editorLineEnds } from "../runs/notes-io";
+import { editorOffset } from "../text";
 
 export const VIEW_TYPE = "prosefix-panel";
 
@@ -245,7 +247,7 @@ export class ProsefixView extends ItemView {
 			el.createDiv({ cls: "prosefix-faint", text: `Cancelled${after}.` });
 		}
 		const applied = appliedCount(run);
-		const summary = applied > 0 ? `${count(applied, "change", "changes")} applied` : run.state === "done" ? "No changes needed" : "";
+		const summary = appliedSummary(run);
 		if (summary) {
 			const line = el.createDiv({ cls: "prosefix-applied" });
 			line.createSpan({ cls: "prosefix-check", text: "✓ " });
@@ -308,7 +310,11 @@ export class ProsefixView extends ItemView {
 				open: () => {
 					this.setCurrent(id, false);
 					const { start, end } = item;
-					const span = start !== undefined && end !== undefined ? { start, end, text: note.text.slice(start, end) } : undefined;
+					// The offsets point into prosefix's output, which may keep "\r\n"; the editor holds "\n".
+					const span = start !== undefined && end !== undefined ? {
+						start: editorOffset(note.text, start), end: editorOffset(note.text, end),
+						text: editorLineEnds(note.text.slice(start, end)),
+					} : undefined;
 					void this.openNote(note.path, span);
 				},
 			});
@@ -341,7 +347,7 @@ export class ProsefixView extends ItemView {
 		if (shown !== runs[0]) foot.createDiv({ cls: "prosefix-faint", text: `For ${scopeLabel(shown, this.app.vault.getName())}` });
 		const button = foot.createEl("button", { cls: "prosefix-lazy", text: LAZY_LABEL });
 		if (run) {
-			button.addEventListener("click", () => this.plugin.acceptWithoutReview(run));
+			button.addEventListener("click", () => void this.plugin.acceptWithoutReview(run));
 		} else {
 			button.disabled = true;
 			if (asked.state !== "running") {

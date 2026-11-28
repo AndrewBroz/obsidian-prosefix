@@ -9,7 +9,7 @@ import type { Decision, ReviewItem } from "../../src/prosefix/contract";
 import { ANSWER_NOT_APPLIED, QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
 import { appliedCount, openQuestions } from "../../src/runs/model";
-import type { NoteIO } from "../../src/runs/notes-io";
+import { editorHolds, editorLineEnds, type NoteIO } from "../../src/runs/notes-io";
 import { RunStore } from "../../src/runs/store";
 import { sha256 } from "../../src/text";
 import { MemoryAdapter } from "./memory-adapter";
@@ -55,12 +55,16 @@ class MemoryIO implements NoteIO {
 		return text === undefined ? Promise.reject(new Error(`no note ${path}`)) : Promise.resolve(text);
 	}
 
+	/** Like ObsidianNoteIO: an editor holds "\n" line endings, and the note is saved with them. */
 	write(path: string, expectedSha: string, text: string): Promise<"written" | "conflict" | "missing"> {
-		const current = this.editors.get(path) ?? this.notes.get(path);
-		if (current === undefined) return Promise.resolve("missing");
-		if (sha256(current) !== expectedSha) return Promise.resolve("conflict");
-		if (this.editors.has(path)) this.editors.set(path, text);
-		this.set(path, text);
+		const file = this.notes.get(path);
+		if (file === undefined) return Promise.resolve("missing");
+		const editor = this.editors.get(path);
+		if (editor === undefined ? sha256(file) !== expectedSha : !editorHolds(editor, expectedSha, file)) {
+			return Promise.resolve("conflict");
+		}
+		if (editor !== undefined) this.editors.set(path, editorLineEnds(text));
+		this.set(path, editor === undefined ? text : editorLineEnds(text));
 		return Promise.resolve("written");
 	}
 
@@ -197,6 +201,49 @@ describe("RunController", () => {
 		expect(calls(state)[0]?.argv).toContain("-");
 		expect(calls(state)[0]?.stdin).toBe(fixture("essay").original);
 		expect(io.editors.get(ESSAY)).toBe(fixture("essay").output);
+	});
+
+	it("writes a CRLF note open in an editor, which holds it with LF line endings", async () => {
+		const { io, state, ctl } = setup();
+		const crlf = "Line one teh.\r\nLine two.\r\n";
+		io.set(ESSAY, crlf);
+		io.editors.set(ESSAY, editorLineEnds(crlf));
+		// The fake serves essay.json for any note named essay; a note that isn't its original gets one change.
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		expect(note(run, ESSAY).status).toBe("changed");
+		expect(io.editors.get(ESSAY)).toBe(editorLineEnds(fixture("essay").output ?? ""));
+		expect(note(run, ESSAY).written).toBe(sha256(io.editors.get(ESSAY) ?? ""));
+		expect(await ctl.undoNote(run.id, ESSAY)).toBe("restored");
+		expect(calls(state).length).toBeGreaterThan(0);
+	});
+
+	it("remembers what the editor holds after writing output with CRLF line endings", async () => {
+		const io = new MemoryIO(tempDir());
+		const crlf = "Line one teh.\r\nLine two.\r\n";
+		const output = "Line one the.\r\nLine two.\r\n";
+		const line = {
+			type: "file", path: io.fullPath(ESSAY), status: "changed", reason: "", input_sha256: sha256(crlf),
+			settings: {}, changes: [], review: [], output,
+		};
+		const summary = { type: "summary", schema: 1, prosefix: "0.3.0", endpoint: null, skipped: [] };
+		// printf, as sh's echo would turn the JSON's "\\r" into a carriage return.
+		const exe = script(`cat > /dev/null\nprintf '%s\\n' '${JSON.stringify(line)}' '${JSON.stringify(summary)}'`);
+		const { ctl } = setup({ io, prosefix: () => Promise.resolve(new Prosefix(exe, process.env)) });
+		io.set(ESSAY, crlf);
+		io.editors.set(ESSAY, editorLineEnds(crlf));
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		expect(io.editors.get(ESSAY)).toBe("Line one the.\nLine two.\n");
+		expect(note(run, ESSAY).written).toBe(sha256("Line one the.\nLine two.\n"));
+	});
+
+	it("still finds a conflict in a CRLF note edited in its editor", async () => {
+		const { io, ctl } = setup();
+		const crlf = "Line one teh.\r\nLine two.\r\n";
+		io.set(ESSAY, crlf);
+		io.editors.set(ESSAY, "Line one teh.\nLine two, edited.\n");
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		expect(note(run, ESSAY)).toMatchObject({ status: "conflict", reason: CONFLICT });
+		expect(io.notes.get(ESSAY)).toBe(crlf);
 	});
 
 	it("answering re-runs the note with the choice applied", async () => {
@@ -646,6 +693,26 @@ describe("RunController", () => {
 		await ctl.flush();
 		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: QUESTIONS_CHANGED, questions: [] });
 		expect(note(run, ESSAY).details).toContain("Exit code: 2");
+	});
+
+	it("is ready once the saved runs have loaded, or failed to", async () => {
+		const { store, ctl } = setup();
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		const fresh = new RunController({ io: new MemoryIO(tempDir()), store, prosefix: () => Promise.reject(new Error("unused")) });
+		let ready = false;
+		void fresh.ready.then(() => (ready = true));
+		await wait(10);
+		expect(ready).toBe(false);
+		void fresh.load();
+		await fresh.ready;
+		expect(fresh.runs.map((r) => r.id)).toEqual([run.id]);
+
+		const failing = new RunController({
+			io: new MemoryIO(tempDir()), store: { loadRuns: () => Promise.reject(new Error("EACCES")) } as unknown as RunStore,
+			prosefix: () => Promise.reject(new Error("unused")),
+		});
+		await expect(failing.load()).rejects.toThrow("EACCES");
+		await failing.ready;
 	});
 
 	it("loading keeps a run that started before it", async () => {

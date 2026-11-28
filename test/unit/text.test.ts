@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { minimalEdit, questionContext, sha256 } from "../../src/text";
+import { editorLineEnds } from "../../src/runs/notes-io";
+import { editorOffset, minimalEdit, questionContext, sha256 } from "../../src/text";
 
 describe("sha256", () => {
 	it("hashes UTF-8 text", () => {
@@ -47,6 +48,21 @@ describe("minimalEdit", () => {
 		const e = minimalEdit(before, after);
 		expect(e && apply(before, e)).toBe(after);
 		expect(e?.from).toBe(1);
+	});
+});
+
+describe("editorOffset", () => {
+	it("moves offsets past each CRLF back by one", () => {
+		const text = "One teh.\r\nTwo teh.\r\nThree teh.";
+		const start = text.lastIndexOf("teh");
+		const editor = editorLineEnds(text);
+		expect(editor.slice(editorOffset(text, start), editorOffset(text, start + 3))).toBe("teh");
+		expect(editorOffset(text, text.indexOf("teh"))).toBe(4);
+		expect(editorOffset(text, text.indexOf("Two"))).toBe(text.indexOf("Two") - 1);
+	});
+
+	it("leaves LF text alone", () => {
+		expect(editorOffset("a\nb\nc", 4)).toBe(4);
 	});
 });
 

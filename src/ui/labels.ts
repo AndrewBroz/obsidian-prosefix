@@ -1,5 +1,5 @@
 // The names the panel, Review all and the run dialog give notes and runs, and counts in words.
-import type { Run } from "../runs/model";
+import { appliedCount, openQuestions, type Run } from "../runs/model";
 
 /** The file name of a vault path. */
 export function fileName(path: string): string {
@@ -22,4 +22,15 @@ export function count(n: number, one: string, many: string): string {
 export function scopeLabel(run: Run, vaultName: string): string {
 	if (!run.isFolder) return fileName(run.scope);
 	return `${run.scope === "/" ? vaultName : run.scope}/, ${count(run.total, "note", "notes")}`;
+}
+
+/**
+ * The line under a finished run: "3 changes applied", "No changes applied yet" while questions are open (an answer
+ * may still change the note), "No changes needed" for a run that is done with nothing to change. Empty otherwise.
+ */
+export function appliedSummary(run: Run): string {
+	const applied = appliedCount(run);
+	if (applied > 0) return `${count(applied, "change", "changes")} applied`;
+	if (run.state !== "done") return "";
+	return openQuestions(run).length > 0 ? "No changes applied yet" : "No changes needed";
 }

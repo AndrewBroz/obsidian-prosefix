@@ -37,6 +37,16 @@ export function minimalEdit(before: string, after: string): { from: number; to: 
 	return { from: prefix, to: before.length - suffix, text: after.slice(prefix, after.length - suffix) };
 }
 
+/**
+ * The editor position of offset `offset` in `text`. An editor holds each "\r\n" as one "\n", so every "\r\n"
+ * before the offset moves it back by one. Offsets into text without "\r\n" stay as they are.
+ */
+export function editorOffset(text: string, offset: number): number {
+	let crlf = 0;
+	for (let i = text.indexOf("\r\n"); i >= 0 && i + 1 < offset; i = text.indexOf("\r\n", i + 2)) crlf++;
+	return offset - crlf;
+}
+
 /** The last `n` characters of `s`, not starting inside a surrogate pair. */
 function tail(s: string, n: number): string {
 	if (n <= 0) return "";
