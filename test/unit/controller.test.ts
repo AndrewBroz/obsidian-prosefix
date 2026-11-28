@@ -236,7 +236,7 @@ describe("RunController", () => {
 			type: "file", path: io.fullPath(ESSAY), status: "changed", reason: "", input_sha256: sha256(crlf),
 			settings: {}, changes: [], review: [], output,
 		};
-		const summary = { type: "summary", schema: 1, prosefix: "0.3.0", endpoint: null, skipped: [] };
+		const summary = { type: "summary", schema: 1, prosefix: "0.4.0", endpoint: null, skipped: [] };
 		// printf, as sh's echo would turn the JSON's "\\r" into a carriage return.
 		const exe = script(`cat > /dev/null\nprintf '%s\\n' '${JSON.stringify(line)}' '${JSON.stringify(summary)}'`);
 		const { ctl } = setup({ io, prosefix: () => Promise.resolve(new Prosefix(exe, process.env)) });
@@ -300,9 +300,9 @@ describe("RunController", () => {
 		expect(calls(state).at(-1)?.argv).toEqual(expect.arrayContaining(["--llm", "cached"]));
 	});
 
-	// prosefix 0.3.0 drops answered LanguageTool questions without applying the answers.
-	it("says so when prosefix drops an answer without applying it", async () => {
-		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_DROP_ANSWERS: "1" } });
+	// prosefix asks a question again when it can't place its answer; then the re-run changes nothing.
+	it("says so when prosefix leaves an answer unapplied", async () => {
+		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_IGNORE_KEYS: "3b9e0c1d2a4f5e6a7b8c9d0e" } });
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		const before = io.notes.get(ESSAY);
 		const licence = question(run, ESSAY, "licence");
@@ -369,7 +369,7 @@ describe("RunController", () => {
 			type: "file", path: io.fullPath(ESSAY), status: input === output ? "unchanged" : "changed", reason: "",
 			input_sha256: sha256(input), settings: {}, changes, review, output,
 		});
-		const summary = JSON.stringify({ type: "summary", schema: 1, prosefix: "0.3.1", endpoint: null, skipped: [] });
+		const summary = JSON.stringify({ type: "summary", schema: 1, prosefix: "0.4.0", endpoint: null, skipped: [] });
 		// The first run asks about both words. The re-run reads the text with "xxxx" typed in front, applies the
 		// answer to the second word, and asks about the first again, now at 6.
 		const after = `xxxxa license b licence.\n`;
@@ -420,7 +420,7 @@ describe("RunController", () => {
 	});
 
 	it("doesn't flag a Keep, which changes nothing", async () => {
-		const { ctl } = setup({ env: { FAKE_PROSEFIX_DROP_ANSWERS: "1" } });
+		const { ctl } = setup();
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		const licence = question(run, ESSAY, "licence");
 		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "KEEP" });
@@ -626,7 +626,7 @@ describe("RunController", () => {
 		const silent = new Prosefix(script([
 			`case "$*" in`,
 			`*--decide*) cat > /dev/null; echo '{"written":1,"caches":[]}' ;;`,
-			`*) echo '{"type":"summary","schema":1,"prosefix":"0.3.0","endpoint":null,"skipped":[]}' ;;`,
+			`*) echo '{"type":"summary","schema":1,"prosefix":"0.4.0","endpoint":null,"skipped":[]}' ;;`,
 			"esac",
 		].join("\n")), process.env);
 		let current = good;
@@ -699,13 +699,11 @@ describe("RunController", () => {
 		expect(await store.readSnapshot(run.id, ESSAY)).toBe(fixture("essay").original);
 	});
 
-	it("keeps the summary's model error, or none from prosefix 0.3.0", async () => {
+	it("keeps the summary's model error", async () => {
 		const failing = await setup({ env: { FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" } }).ctl.start({ path: ESSAY, isFolder: false }, opts);
 		expect(failing.modelError).toBe("custom returned HTTP 500: Cannot connect");
 		const fine = await setup().ctl.start({ path: ESSAY, isFolder: false }, opts);
 		expect(fine.modelError).toBeNull();
-		const old = await setup({ env: { FAKE_PROSEFIX_VERSION: "0.3.0" } }).ctl.start({ path: ESSAY, isFolder: false }, opts);
-		expect(old).not.toHaveProperty("modelError");
 	});
 
 	it("a failed run has a plain message and details", async () => {
@@ -1064,8 +1062,8 @@ describe("decisions prosefix remembers", () => {
 		expect(cached(state, io)).toEqual([]);
 	});
 
-	it("with a prosefix that can't keep, undoes the change and says the decisions stay", async () => {
-		const { io, ctl, run } = await lateRun({ FAKE_PROSEFIX_NO_KEEPS: "1" });
+	it("when prosefix refuses the keep, undoes the change and says the decisions stay", async () => {
+		const { io, ctl, run } = await lateRun({ FAKE_PROSEFIX_REFUSE_KEEPS: "1" });
 		await answerPractise(ctl, run);
 		const awake = change(run, "awake");
 		expect(await ctl.undoChange(run.id, LATE, awake)).toBe("undone");

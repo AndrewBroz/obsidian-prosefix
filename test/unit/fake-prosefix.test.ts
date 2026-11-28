@@ -58,7 +58,7 @@ function fileLines(stdout: string): FileLine[] {
 describe("fake prosefix", () => {
 	it("is executable", () => {
 		expect(statSync(FAKE).mode & 0o111).not.toBe(0);
-		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.3.1");
+		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.4.0");
 		expect(run(["--version"], { env: { FAKE_PROSEFIX_VERSION: "0.4.1" } }).stdout.trim()).toBe("prosefix 0.4.1");
 	});
 
@@ -79,7 +79,7 @@ describe("fake prosefix", () => {
 		const summary = out[out.length - 1] as SummaryLine;
 		expect(summary.type).toBe("summary");
 		expect(summary.schema).toBe(1);
-		expect(summary.prosefix).toBe("0.3.1");
+		expect(summary.prosefix).toBe("0.4.0");
 		expect(summary.endpoint).toEqual({ url: "http://localhost:11434/v1", model: "small-1", source: "fake", error: null });
 		expect(summary.skipped[0]).toEqual({ what: "languagetool", why: "not installed", fix: "brew install languagetool" });
 	});
@@ -108,7 +108,7 @@ describe("fake prosefix", () => {
 		for (const q of questions) expect(q.explain?.trim()).toBeTruthy();
 	});
 
-	it("writes prosefix 0.3.1's messages and reasons, and 0.3.0's with FAKE_PROSEFIX_VERSION=0.3.0", () => {
+	it("writes prosefix's messages and reasons", () => {
 		const dir = vault();
 		const questions = (env: Record<string, string>, args: string[] = []) => {
 			const out = lines(run(["--json-lines", ...args, join(dir, "essay.md")], { env }).stdout);
@@ -123,12 +123,6 @@ describe("fake prosefix", () => {
 		const failed = questions({ FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
 		expect(failed.questions.map((q) => [q.suggestion, q.reason])).toEqual([[null, "model error"], [null, "model error"]]);
 		expect(failed.summary.endpoint?.error).toBe("custom returned HTTP 500: Cannot connect");
-
-		const old = questions({ FAKE_PROSEFIX_VERSION: "0.3.0" });
-		expect(old.questions.map((q) => q.message)).toEqual(["licence or license?", "practice or practise?"]);
-		expect(old.summary.endpoint).not.toHaveProperty("error");
-		const oldFailed = questions({ FAKE_PROSEFIX_VERSION: "0.3.0", FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
-		expect(oldFailed.questions[0]?.message).toBe("'license': model error: Cannot connect");
 	});
 
 	it("drops suggestions with --llm none", () => {
@@ -376,7 +370,7 @@ describe("fake prosefix", () => {
 		expect((out[1] as SummaryLine).type).toBe("summary");
 	});
 
-	it("reports a missing path as a file line and exits 0, as prosefix 0.3.0 does", () => {
+	it("reports a missing path as a file line and exits 0, as prosefix does", () => {
 		const dir = vault();
 		const missing = join(dir, "gone.md");
 		const res = run(["--json-lines", missing, join(dir, "essay.md")]);

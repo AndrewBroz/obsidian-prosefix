@@ -1,7 +1,7 @@
 // One open question as a card: where it is, the question, the sentence with the words marked, the rule that
 // settles it, the model's suggestion, and the answers. Number keys pick the numbered options, so each option shows its number.
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
-import { MODEL_ERROR, type NoteState } from "../runs/model";
+import type { NoteState } from "../runs/model";
 import { questionContext } from "../text";
 import { fileName } from "./labels";
 
@@ -18,29 +18,23 @@ export interface CardActions {
 }
 
 /**
- * prosefix's `message` written for a person: a plain question. prosefix 0.3.0's messages are often notes for a log
- * instead ("'monday': no model configured", or a model's error), and those are never shown on a card. prosefix
- * 0.3.1 builds every message from the words ("Keep 'license', or change it to 'licence'?"); the card builds that
- * question itself, with curly quotes and a plainer one for punctuation, so both versions' cards read alike.
+ * prosefix's `message` when it is a question of its own. prosefix builds its usual message from the words ("Keep
+ * 'license', or change it to 'licence'?"); the card builds that question itself, with curly quotes and a plainer one
+ * for punctuation, so it shows only other questions as they are.
  */
 export function plainMessage(message: string): string | null {
 	const m = message.trim();
-	return m.endsWith("?") && !isLogMessage(m) && !WORDS_QUESTION.test(m) ? m : null;
+	return m.endsWith("?") && !WORDS_QUESTION.test(m) ? m : null;
 }
 
-/** prosefix 0.3.1's question built from the word and its options. */
+/** prosefix's question built from the word and its options. */
 const WORDS_QUESTION = /^Keep '[\s\S]*', or change it to '[\s\S]*'\?$/;
 
 /**
- * prosefix 0.3.1's reasons for a question without a model's answer. They say why no model answered, never why the
+ * prosefix's reasons for a question without a model's answer. They say why no model answered, never why the
  * suggestion is right, so the Suggested line leaves them out.
  */
 export const NO_ANSWER_REASONS = new Set(["no model configured", "model error"]);
-
-/** A message that reports what happened to the model rather than asking the person anything. */
-export function isLogMessage(message: string): boolean {
-	return message.includes(": no model configured") || MODEL_ERROR.test(message);
-}
 
 /** Longer options are phrases (a whole clause for a comma); the question line names single words only. */
 const WORD_OPTION = 30;

@@ -66,7 +66,7 @@ export const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
 	missing: "The note was moved or deleted.",
 };
 
-/** Under an undone change that prosefix couldn't be told to keep, such as with a prosefix before 0.4.0. */
+/** Under an undone change that prosefix couldn't be told to keep: it failed, or couldn't be found. */
 export const NOT_KEPT = "prosefix may make this change again the next time it runs on this note.";
 
 /** After undoing a note or a run when prosefix couldn't be told to forget the answers given in it. */

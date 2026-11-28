@@ -11,22 +11,15 @@ function runWith(messages: string[]): Run {
 }
 
 describe("modelFailure", () => {
-	// prosefix 0.3.0 reports a model that didn't answer only inside each question's message.
-	it("finds the message of a model that didn't answer", () => {
-		const down = "'monday': model error: custom returned HTTP 500: {\"error\":{}}";
-		expect(modelFailure(runWith(["'licence': no model configured", down]))).toBe(down);
-	});
-
-	it("is null when the model answered or wasn't used", () => {
-		expect(modelFailure(runWith(["licence or license?", "'monday': no model configured"]))).toBeNull();
-	});
-
-	// prosefix 0.3.1 reports it once, in the summary, which the run keeps.
-	it("takes prosefix 0.3.1's endpoint error first", () => {
+	// prosefix reports it once, in the summary, which the run keeps.
+	it("is the summary's endpoint error", () => {
 		const run = runWith(["Keep 'monday', or change it to 'Monday'?"]);
 		run.modelError = "custom returned HTTP 500: Cannot connect to host dgx-vllm:8000";
 		expect(modelFailure(run)).toBe(run.modelError);
 		run.modelError = null;
+		expect(modelFailure(run)).toBeNull();
+		// A run saved by plugin 0.1.0 has none.
+		delete run.modelError;
 		expect(modelFailure(run)).toBeNull();
 	});
 });

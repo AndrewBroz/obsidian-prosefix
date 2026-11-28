@@ -47,7 +47,7 @@ async function rejection(p: Promise<unknown>): Promise<ProsefixError> {
 
 describe("Prosefix", () => {
 	it("reads the version", async () => {
-		expect(await fake().pf.version()).toBe("0.3.1");
+		expect(await fake().pf.version()).toBe("0.4.0");
 	});
 
 	it("streams file lines and resolves the summary", async () => {
@@ -61,13 +61,13 @@ describe("Prosefix", () => {
 
 	it("handles a line split across chunks and a last line without a newline", async () => {
 		const exe = script(
-			`printf '{"type":"file","path":"/a.md","sta'; sleep 0.1; printf 'tus":"unchanged","reason":"","settings":{}}\\n{"type":"summary","schema":1,"prosefix":"0.3.0","endpoint":{},"skipped":[]}'`,
+			`printf '{"type":"file","path":"/a.md","sta'; sleep 0.1; printf 'tus":"unchanged","reason":"","settings":{}}\\n{"type":"summary","schema":1,"prosefix":"0.4.0","endpoint":{},"skipped":[]}'`,
 		);
 		const seen: FileLine[] = [];
 		const summary = await new Prosefix(exe, process.env).run([], (l) => seen.push(l));
 		expect(seen).toHaveLength(1);
 		expect(seen[0]?.path).toBe("/a.md");
-		expect(summary.prosefix).toBe("0.3.0");
+		expect(summary.prosefix).toBe("0.4.0");
 	});
 
 	it("sends stdin to a run", async () => {
