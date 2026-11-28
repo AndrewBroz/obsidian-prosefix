@@ -485,21 +485,29 @@ export class RunController {
 	}
 
 	/**
-	 * An answer that differs from its word must change the note, and prosefix marks such a change `decided_by:
-	 * "user"`. A re-run with no such change dropped the answers without applying them, so the note says so rather
-	 * than look settled.
+	 * An answer that differs from its word must change the note. The note says so when prosefix dropped such answers
+	 * rather than look settled. It judges by what the contract guarantees, not by `decided_by`, which prosefix loses
+	 * when it merges an answer with a later change in the same place:
+	 * - prosefix's output is settled, so a cached re-run of the plugin's own text changes it only through answers. A
+	 *   re-run that changed nothing dropped every answer that changes the text.
+	 * - An answer whose question comes back open was dropped: the same key, or the same word and options on its line.
+	 * The details list only the dropped answers.
 	 */
 	private checkApplied(note: NoteState, batch: Batch, line: FileLine): void {
 		if (note.status === "conflict" || note.status === "error") return;
+		const choiceText = (choice: Choice): string => (typeof choice === "string" ? choice : choice.text);
 		const wanted = batch.items.filter(({ answer, word }) => {
-			const choice = typeof answer.choice === "string" ? answer.choice : answer.choice.text;
+			const choice = choiceText(answer.choice);
 			return choice !== KEEP && choice !== word;
 		});
-		if (wanted.length === 0 || (line.changes ?? []).some((c) => c.decided_by === "user")) return;
+		const reopened = ({ answer, item, word }: Batch["items"][number]): boolean => note.questions.some((q) =>
+			q.key === answer.key || (q.line === item.line && JSON.stringify(q.options) === JSON.stringify(item.options) &&
+				note.text.slice(q.start, q.end) === word));
+		const dropped = wanted.filter((p) => line.status !== "changed" || reopened(p));
+		if (dropped.length === 0) return;
 		note.status = "error";
 		note.reason = ANSWER_NOT_APPLIED;
-		note.details = wanted.map(({ answer, word }) =>
-			`${word} \u2192 ${typeof answer.choice === "string" ? answer.choice : answer.choice.text}`).join("\n");
+		note.details = dropped.map(({ answer, word }) => `${word} \u2192 ${choiceText(answer.choice)}`).join("\n");
 	}
 
 	/** Sends every open question that has a suggestion. Questions without one stay open. */

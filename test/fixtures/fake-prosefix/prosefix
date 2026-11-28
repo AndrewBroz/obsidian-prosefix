@@ -3,8 +3,9 @@
 // Environment: FAKE_PROSEFIX_STATE (state dir), _DELAY_MS (before each file line), _DOCTOR (doctor fixture name),
 // _WAIT_FOR (a path: each file line waits until it exists), _VERSION, _OLLAMA (set when the local Ollama endpoint
 // should answer), _DROP_ANSWERS (set to drop answered questions without applying the answers, as prosefix 0.3.0 does
-// for LanguageTool questions), _MODELS (comma-separated: the only models --check-endpoint lists) and _MODEL_ERROR
-// (a model failure: questions get no suggestion, and the run reports it).
+// for LanguageTool questions), _MODELS (comma-separated: the only models --check-endpoint lists), _MODEL_ERROR
+// (a model failure: questions get no suggestion, and the run reports it), _IGNORE_KEYS (comma-separated question
+// keys whose answers are dropped) and _DECIDED_BY (the decided_by of the decisions' change; "user" by default).
 // It writes prosefix 0.3.1's shapes: questions' messages built from the words, reasons saying why no model answered,
 // and the summary's endpoint.error. With FAKE_PROSEFIX_VERSION=0.3.0 it writes 0.3.0's: the fixtures' messages, and a
 // model failure only inside each question's message.
@@ -21,6 +22,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.3.1";
 const SHAPES_030 = VERSION === "0.3.0";
 const MODEL_ERROR = process.env.FAKE_PROSEFIX_MODEL_ERROR || "";
+// Answers to these question keys are dropped: their questions stay open, as prosefix does with an answer it can't place.
+const IGNORE_KEYS = new Set((process.env.FAKE_PROSEFIX_IGNORE_KEYS || "").split(",").filter(Boolean));
+// What the decisions' change says decided it. prosefix says "user", but loses it when it merges an answer with a
+// later change in the same place.
+const DECIDED_BY = process.env.FAKE_PROSEFIX_DECIDED_BY || "user";
 const STATE = process.env.FAKE_PROSEFIX_STATE || join(tmpdir(), "fake-prosefix");
 const DELAY_MS = Number(process.env.FAKE_PROSEFIX_DELAY_MS || 0);
 const DROP_ANSWERS = Boolean(process.env.FAKE_PROSEFIX_DROP_ANSWERS);
@@ -107,7 +113,7 @@ function settle(note, path, llm) {
 		}
 	};
 
-	for (const q of [...open]) if (decisions[q.key]) apply(q, decisions[q.key].choice);
+	for (const q of [...open]) if (decisions[q.key] && !IGNORE_KEYS.has(q.key)) apply(q, decisions[q.key].choice);
 	// Three runs at most: the first above, then up to two that carry answers over.
 	for (let pass = 0; pass < 2; pass++) {
 		let carried = false;
@@ -171,7 +177,7 @@ function userChange(text, base) {
 	return {
 		id: "u1", pass: "adjudicate", check: "decision", start, end, line: lineOf(text, start),
 		before: text.slice(start, end), after: base.slice(start, base.length - tail),
-		reason: "Settled by a decision.", decided_by: "user", confidence: 1.0, depends_on: [],
+		reason: "Settled by a decision.", decided_by: DECIDED_BY, confidence: 1.0, depends_on: [],
 	};
 }
 

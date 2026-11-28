@@ -303,6 +303,28 @@ describe("RunController", () => {
 		});
 	});
 
+	it("names only the answers prosefix dropped", async () => {
+		const practiseKey = "7a1d4c8e2b6f9a0c3e5d7b91";
+		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_IGNORE_KEYS: practiseKey } });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
+		ctl.answer(run.id, { note: ESSAY, key: practiseKey, choice: "practice" });
+		await ctl.flush();
+		expect(io.notes.get(ESSAY)).toContain("needed a licence for");
+		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: ANSWER_NOT_APPLIED, details: "practise \u2192 practice" });
+	});
+
+	it("trusts an applied answer that prosefix merged with a later change", async () => {
+		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_DECIDED_BY: "typos" } });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: { text: "permit" } });
+		await ctl.flush();
+		expect(io.notes.get(ESSAY)).toContain("needed a permit for");
+		expect(note(run, ESSAY).status).toBe("changed");
+	});
+
 	it("doesn't flag a Keep, which changes nothing", async () => {
 		const { ctl } = setup({ env: { FAKE_PROSEFIX_DROP_ANSWERS: "1" } });
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
