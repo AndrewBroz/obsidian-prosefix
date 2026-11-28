@@ -633,14 +633,49 @@ button.prosefix-lazy {
 	margin-inline-start: auto;
 }
 
-.prosefix-change-show {
+.prosefix-change-show,
+.prosefix-flag-show {
 	cursor: pointer;
 	border-radius: var(--radius-s);
 }
 
 .prosefix-change-show:hover,
-.prosefix-change-show:focus-visible {
+.prosefix-change-show:focus-visible,
+.prosefix-flag-show:hover,
+.prosefix-flag-show:focus-visible {
 	background-color: var(--background-modifier-hover);
+}
+
+.prosefix-notes-hint {
+	padding-top: var(--size-2-2);
+}
+
+/*
+ * A flag in the note's editor: words prosefix flagged and didn't change. It is dotted, in orange, with a question
+ * mark after it, so it doesn't read as a change.
+ */
+.prosefix-flag-mark {
+	text-decoration: underline dotted var(--color-orange);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 3px;
+}
+
+.prosefix-flag-badge {
+	display: inline-block;
+	margin-inline-start: 2px;
+	padding: 0 0.35em;
+	border-radius: var(--radius-s);
+	background-color: rgba(var(--color-orange-rgb), 0.18);
+	color: var(--color-orange);
+	font-size: 0.8em;
+	font-weight: var(--font-semibold);
+	line-height: 1.3;
+	vertical-align: 0.1em;
+	cursor: default;
+}
+
+.prosefix-tag.prosefix-flag-tag {
+	color: var(--color-orange);
 }
 
 /* A change from the newest run, in the note's editor. */

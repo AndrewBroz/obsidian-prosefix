@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../../src/runs/model";
-import { appliedSummary, count, noteLabel, scopeLabel, UNDONE } from "../../src/ui/labels";
+import { appliedSummary, count, doneLine, noteLabel, scopeLabel, UNDONE } from "../../src/ui/labels";
 
 function run(scope: string, isFolder: boolean, total = 1): Run {
 	return { scope, isFolder, total } as Run;
@@ -30,6 +30,14 @@ describe("count", () => {
 	it("words one and many", () => {
 		expect(count(1, "note", "notes")).toBe("1 note");
 		expect(count(1350, "change", "changes")).toBe("1,350 changes");
+	});
+});
+
+describe("doneLine", () => {
+	it("says when open flags still need a look", () => {
+		expect(doneLine(20, 0)).toBe("No questions. All changes applied.");
+		expect(doneLine(20, 3)).toBe("No questions. All changes applied. 3 flags still to look at.");
+		expect(doneLine(0, 1)).toBe("No questions. 1 flag still to look at.");
 	});
 });
 

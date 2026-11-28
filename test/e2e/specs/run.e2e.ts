@@ -677,25 +677,38 @@ describe("Runs", function() {
 			await expect(browser.$(TOOLTIP)).not.toExist();
 		});
 
-		it("the panel hides every mark in the note", async function() {
-			const LABEL = "Hide marks in this note";
-			// One read of the panel, which may redraw between separate reads.
-			const offered = () => browser.execute((selector, label) =>
-				[...document.querySelectorAll(selector)].some((b) => b.textContent === label),
-			`${NEWEST} .prosefix-run-actions button`, LABEL);
+		it("the panel hides every mark in the note, and shows them again", async function() {
+			const ACTIONS = `${NEWEST} .prosefix-run-actions button`;
+			// The panel's marks button, in one read: the panel may redraw between separate reads.
+			const button = () => browser.execute((selector) =>
+				[...document.querySelectorAll(selector)].map((b) => b.textContent ?? "").find((t) => t.endsWith("marks in this note")) ?? null,
+			ACTIONS);
+			// A click in the panel makes it the active tab, so this counts the marks in any open note.
+			const inNote = () => browser.execute(() => document.querySelectorAll(".cm-content .prosefix-change-mark").length);
+			const says = async (label: string | null) =>
+				browser.waitUntil(async () => (await button()) === label, { timeoutMsg: `the button didn't say ${label}` });
 			await fixAndOpenLate();
-			await browser.waitUntil(async () => (await marked()).length === 6, { timeoutMsg: "the changes weren't marked" });
-			expect(await offered()).toBe(true);
-			// The button shows only while the note shows marks.
+			await browser.waitUntil(async () => (await inNote()) === 6, { timeoutMsg: "the changes weren't marked" });
+			await says("Hide marks in this note");
+			// The button shows only while the note can show marks.
 			await showMarks(false);
 			try {
-				await browser.waitUntil(async () => !(await offered()), { timeoutMsg: "the button stayed with marks off" });
+				await says(null);
 			} finally {
 				await showMarks(true);
 			}
-			await (await byText(`${NEWEST} .prosefix-run-actions button`, LABEL)).click();
-			await browser.waitUntil(async () => (await marked()).length === 0, { timeoutMsg: "the marks stayed" });
-			await browser.waitUntil(async () => !(await offered()), { timeoutMsg: "the button stayed" });
+			await (await byText(ACTIONS, "Hide marks in this note")).click();
+			await browser.waitUntil(async () => (await inNote()) === 0, { timeoutMsg: "the marks stayed" });
+			await says("Show marks in this note");
+			await (await byText(ACTIONS, "Show marks in this note")).click();
+			await browser.waitUntil(async () => (await inNote()) === 6, { timeoutMsg: "the marks didn't come back" });
+			await says("Hide marks in this note");
+
+			// Hiding them from a mark's popover keeps the panel in step.
+			await (await byText(".cm-content .prosefix-change-mark", "awake")).click();
+			await browser.$(".prosefix-mark-tooltip").$("button=Hide marks in this note").click();
+			await browser.waitUntil(async () => (await inNote()) === 0, { timeoutMsg: "the marks stayed" });
+			await says("Show marks in this note");
 		});
 
 		it("clicking a change in Review all shows it in the note", async function() {
@@ -707,6 +720,45 @@ describe("Runs", function() {
 			await browser.waitUntil(async () =>
 				(await browser.$$(`${ACTIVE_LEAF} .prosefix-highlight`).map((h) => h.getProperty("textContent"))).join("") === "late and",
 			{ timeoutMsg: "the change wasn't highlighted" });
+		});
+	});
+
+	describe("flags", function() {
+		// essay.md's one flag is on line 3, which also holds a change.
+		const LINE_3 = "Everyone will receive the final draft on Friday.";
+		const FLAGS = `${NEWEST} .prosefix-notes`;
+
+		/** The flagged words marked in the active note, in one read. */
+		async function flagged(): Promise<string[]> {
+			return browser.execute((selector) => [...document.querySelectorAll(selector)].map((m) => m.textContent ?? ""),
+				`${ACTIVE_LEAF} .prosefix-flag-mark`);
+		}
+
+		it("marks a flag in the note apart from changes, and dismisses it from its popover", async function() {
+			await fixPath("Drafts/essay.md");
+			await openNote("Drafts/essay.md");
+			await browser.waitUntil(async () => (await flagged()).join() === LINE_3, { timeoutMsg: "the flag wasn't marked" });
+			// The change inside the flagged line keeps its own mark, and the flag isn't marked as a change.
+			expect(await browser.$$(`${ACTIVE_LEAF} .prosefix-flag-mark .prosefix-change-mark`).map((m) => m.getText()))
+				.toEqual(["receive"]);
+			await browser.$(`${ACTIVE_LEAF} .prosefix-flag-badge`).click();
+			const tooltip = browser.$(".prosefix-mark-tooltip");
+			await expect(tooltip).toHaveText(expect.stringContaining("Consider a more direct phrasing."));
+			await expect(tooltip).toHaveText(expect.stringContaining("prosefix changed nothing here."));
+			await tooltip.$("button=Dismiss").click();
+			await browser.waitUntil(async () => (await flagged()).length === 0, { timeoutMsg: "the flag stayed marked" });
+			await expect(browser.$(".prosefix-mark-tooltip")).not.toExist();
+			await expect(browser.$(FLAGS)).not.toExist();
+		});
+
+		it("the panel names flags, and a click on one shows its words in the note", async function() {
+			await fixPath("Drafts/essay.md");
+			await expect(browser.$(`${FLAGS} summary`)).toHaveText("Flagged, not changed (1)");
+			await expect(browser.$(`${FLAGS} .prosefix-notes-hint`)).toHaveText(expect.stringContaining("changed nothing"));
+			await (await byText(`${FLAGS} .prosefix-flag-show`, "Consider a more direct phrasing.")).click();
+			await browser.waitUntil(async () =>
+				(await browser.$$(`${ACTIVE_LEAF} .prosefix-highlight`).map((h) => h.getProperty("textContent"))).join("") === LINE_3,
+			{ timeoutMsg: "the flag wasn't highlighted" });
 		});
 	});
 

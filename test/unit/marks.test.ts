@@ -7,7 +7,7 @@ const DOC = "I’ve been up – I think it’s late and I’m very awake.";
 
 function mark(text: string, after = text): ChangeMark {
 	const from = DOC.indexOf(text);
-	return { from, to: from + after.length, runId: "r", path: "n.md", change: {} as AppliedChange, undone: false };
+	return { kind: "change", from, to: from + after.length, runId: "r", path: "n.md", change: {} as AppliedChange, undone: false };
 }
 
 /** The marks after replacing `from`–`to` with `insert`, as the text each covers then. */

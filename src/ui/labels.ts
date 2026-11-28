@@ -66,10 +66,26 @@ export const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
 	missing: "The note was moved or deleted.",
 };
 
-/** Under an undone change that prosefix couldn't be told to keep: it failed, or couldn't be found. */
-/** Hides every mark of a run in one note: on a mark's popover, and in the panel. */
+/** Hides every mark of a run in one note: on a mark's popover, and in the panel, which shows them again. */
 export const HIDE_NOTE_MARKS = "Hide marks in this note";
+export const SHOW_NOTE_MARKS = "Show marks in this note";
 
+/**
+ * Flags are what prosefix noticed and didn't change: review items with no options, so nothing to answer. They are
+ * named for that, beside "questions" and "changes".
+ */
+export const FLAGS_TITLE = "Flagged, not changed";
+export const FLAG_TAG = "Flagged";
+export const FLAGS_HINT = "prosefix noticed these but changed nothing. There is no fix to accept: edit the note yourself if you agree, or dismiss them.";
+export const FLAG_HINT = "prosefix changed nothing here. Edit the note yourself if you agree, or dismiss this.";
+
+/** The line under a finished run with no open questions. Open flags still need a look, so it says so. */
+export function doneLine(applied: number, flags: number): string {
+	const done = applied > 0 ? "No questions. All changes applied." : "No questions.";
+	return flags > 0 ? `${done} ${count(flags, "flag", "flags")} still to look at.` : done;
+}
+
+/** Under an undone change that prosefix couldn't be told to keep: it failed, or couldn't be found. */
 export const NOT_KEPT = "prosefix may make this change again the next time it runs on this note.";
 
 /** After undoing a note or a run when prosefix couldn't be told to forget the answers given in it. */

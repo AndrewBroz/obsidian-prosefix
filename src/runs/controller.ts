@@ -5,7 +5,8 @@ import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type Forget, type ReviewItem } from "../prosefix/contract";
 import { answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, sha256 } from "../text";
-import { openQuestions, type AppliedChange, type NoteState, type Run, type Span } from "./model";
+import { findFlag, moveFlag, placeFlag } from "./flags";
+import { openQuestions, type AppliedChange, type Flag, type NoteState, type Run, type Span } from "./model";
 import type { NoteIO } from "./notes-io";
 import { appliedOnly, carry, flipOne, holds, outputPlaces, setPlaces, shiftPast, shown, throughChanges } from "./places";
 import { newRunId, type RunStore } from "./store";
@@ -329,7 +330,7 @@ export class RunController {
 		// while the note has questions, open or waiting to be sent (a failed send puts them back).
 		note.text = note.questions.length > 0 || note.pendingKeys.length > 0 ? line.output : "";
 		const dismissed = note.dismissed.flatMap((i) => note.notes[i] ?? []);
-		note.notes = review.filter((r) => !isQuestion(r));
+		note.notes = review.filter((r) => !isQuestion(r)).map((r) => placeFlag(line.output ?? "", r));
 		note.dismissed = note.notes.flatMap((n, i) => (dismissed.some((d) => sameNote(d, n)) ? [i] : []));
 	}
 
@@ -423,11 +424,31 @@ export class RunController {
 		});
 	}
 
-	/** Hides the marks of these changes in the note. The changes stay applied and listed. */
-	hideMarks(runId: string, notePath: string, changes: AppliedChange[]): void {
+	/**
+	 * Where the note's open flags are in `text`, the note as it is now, with their indexes in `notes`. A flag is left
+	 * out when its words aren't there any more. For marking flags and showing one in the note.
+	 */
+	flagsIn(runId: string, notePath: string, text: string): Array<{ flag: Flag; index: number; span: Span }> {
+		const { note } = this.find(runId, notePath);
+		if (!note) return [];
+		const editor = editorLineEnds(text);
+		return note.notes.flatMap((flag, index) => {
+			if (note.dismissed.includes(index)) return [];
+			const span = findFlag(editor, flag);
+			return span ? [{ flag, index, span }] : [];
+		});
+	}
+
+	/** Hides the marks of these changes and flags in the note, or with `hidden` false, shows them again. They stay listed. */
+	hideMarks(runId: string, notePath: string, changes: AppliedChange[], flags: Flag[] = [], hidden = true): void {
 		const { run, note } = this.find(runId, notePath);
 		if (!run || !note) return;
-		for (const change of changes) if (note.changes.includes(change)) change.hidden = true;
+		const known = new Set<AppliedChange | Flag>([...note.changes, ...note.notes]);
+		for (const item of [...changes, ...flags]) {
+			if (!known.has(item)) continue;
+			if (hidden) item.hidden = true;
+			else delete item.hidden;
+		}
 		this.saveSoon(run);
 		this.emit();
 	}
@@ -773,6 +794,10 @@ export class RunController {
 		const written = io.openEditorText(note.path) ?? flipped.text;
 		change.undone = !change.undone;
 		setPlaces(note.changes, flipped.places.map((p) => p && carry(flipped.text, written, p)), written);
+		// Flags move with the text, and one around the change takes its new words.
+		const at = { start: editorOffset(current, flipped.at.start), end: editorOffset(current, flipped.at.end) };
+		const [from, to] = [editorLineEnds(current), editorLineEnds(flipped.text)];
+		for (const flag of note.notes) moveFlag(flag, from, to, at, editorLineEnds(shown(change)).length);
 		// Open questions move with the text. One whose words the flip or an edit since touched is dropped.
 		if (note.text !== "") {
 			const text = note.text;

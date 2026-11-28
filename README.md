@@ -51,14 +51,23 @@ the sentence with the words in question marked. It also shows the language model
 
 prosefix remembers your answers. A later run doesn't ask the same question again.
 
+**Flagged, not changed** lists what prosefix noticed but didn't change, such as a comma splice or three
+sentences in a row that start with the same word. There is nothing to answer: edit the note yourself if you
+agree, or click × to dismiss the flag. Click a flag to open the note with its words highlighted.
+
 ### Changes in the note
 
 In live preview and source mode, the changes from a note's latest run are marked in the note. A thin bar marks
 where text was deleted. Point at a mark to see what the text was and why it changed. Click the mark to keep
 this open; a click elsewhere or Escape closes it. From there you can undo the change, hide its mark, or hide
-every mark in the note. The panel also has **Hide marks in this note**. An undone change keeps a faint mark,
-with Redo. A mark goes away when you edit its words. Reading view shows no marks. To turn them off, use
-**Mark changes in notes** in Settings.
+every mark in the note. An undone change keeps a faint mark, with Redo. A mark goes away when you edit its words.
+
+Flags have a dotted orange underline and a **?** after them, since nothing there was changed. Point at one to
+see what prosefix flagged, and dismiss it from there. prosefix names only a flag's line, so the whole line is
+marked.
+
+The panel's **Hide marks in this note** hides them all, and then turns into **Show marks in this note** to bring
+them back. Reading view shows no marks. To turn them off, use **Mark changes in notes** in Settings.
 
 ### Keys
 
