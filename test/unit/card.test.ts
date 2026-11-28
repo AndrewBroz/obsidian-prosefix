@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewItem } from "../../src/prosefix/contract";
-import { cardText, isLogMessage, optionLabel, suggestionText } from "../../src/ui/card";
+import { cardText, optionLabel, suggestionText } from "../../src/ui/card";
 
 function question(over: Partial<ReviewItem>): ReviewItem {
 	return { pass: "stylefix", line: 2, kind: "undecided", check: "ambiguous", message: "licence or license?", ...over };
@@ -75,29 +75,28 @@ describe("cardText", () => {
 		expect(cardText(question({ message: " ", explain: "" }), "")).toEqual({ question: "Which is right here?", explain: null });
 		expect(cardText(question({ message: "", explain: RULE }), "")).toEqual({ question: "Which is right here?", explain: RULE });
 	});
-	// Messages as prosefix 0.3.0 writes them: notes for a log, never a card's question.
 	const text = "The team received the license on monday, and we packed tents, stoves and maps.";
 	const at = (word: string) => ({ start: text.indexOf(word), end: text.indexOf(word) + word.length });
-
-	it("never shows a log message as the question", () => {
-		const down = "'license': model error: custom returned HTTP 500: {\"error\":{\"message\":\"litellm\"}}";
-		const rule = "license must be spelled with a 'c' when used as a noun in British English. Use 'licence'.";
-		expect(cardText(question({ ...at("license"), message: down, options: ["licence"], explain: rule }), text))
-			.toEqual({ question: "Change \u201clicense\u201d to \u201clicence\u201d?", explain: rule });
-		expect(cardText(question({ ...at("license"), message: "'license': no model configured", options: ["licence"] }), text))
-			.toEqual({ question: "Change \u201clicense\u201d to \u201clicence\u201d?", explain: null });
-	});
+	/** prosefix's message for a question, built from the word and its options. */
+	const words = (word: string, options: string[]) =>
+		`Keep '${word}', or change it to ${options.filter((o) => o !== word).map((o) => `'${o}'`).join(" or ")}?`;
 
 	it("builds the question from the words", () => {
-		const two = question({ ...at("license"), message: "'license': no model configured", options: ["license", "licence"] });
+		const one = question({ ...at("license"), message: words("license", ["licence"]), options: ["licence"] });
+		expect(cardText(one, text).question).toBe("Change \u201clicense\u201d to \u201clicence\u201d?");
+		const two = question({ ...at("license"), message: words("license", ["license", "licence"]), options: ["license", "licence"] });
 		expect(cardText(two, text).question).toBe("\u201clicense\u201d or \u201clicence\u201d?");
-		const many = question({ ...at("monday"), message: "'monday': no model configured", options: ["Monday", "Mondays", "money", "today"] });
-		expect(cardText(many, text).question).toBe("Which word fits here?");
-		const phrase = question({ ...at("tents, stoves and maps"), message: "x: no model configured", options: ["tents, stoves, and maps"] });
+		const options = ["Monday", "Mondays", "money", "today"];
+		expect(cardText(question({ ...at("monday"), message: words("monday", options), options }), text).question)
+			.toBe("Which word fits here?");
+		const phrase = question({
+			...at("tents, stoves and maps"), message: words("tents, stoves and maps", ["tents, stoves, and maps"]),
+			options: ["tents, stoves, and maps"],
+		});
 		expect(cardText(phrase, text).question).toBe("Which is right here?");
 	});
 
-	it("builds prosefix 0.3.1's word question itself, so both versions' cards read alike", () => {
+	it("builds prosefix's word question itself, with curly quotes", () => {
 		const two = question({ ...at("license"), message: "Keep 'license', or change it to 'licence'?", options: ["licence", "license"] });
 		expect(cardText(two, text)).toEqual({ question: "\u201clicence\u201d or \u201clicense\u201d?", explain: null });
 		const comma = question({
@@ -105,12 +104,6 @@ describe("cardText", () => {
 			options: ["tents, stoves, and maps"], explain: RULE,
 		});
 		expect(cardText(comma, text)).toEqual({ question: "Which is right here?", explain: RULE });
-	});
-
-	it("tells log messages from questions", () => {
-		expect(isLogMessage("'monday': no model configured")).toBe(true);
-		expect(isLogMessage("'license': model error: custom returned HTTP 500")).toBe(true);
-		expect(isLogMessage("licence or license?")).toBe(false);
 	});
 });
 

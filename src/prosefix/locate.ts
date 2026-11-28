@@ -5,8 +5,8 @@ import { access, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 export const MAC_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
-/** The first prosefix release with the JSON contract this plugin reads. */
-export const MIN_VERSION = "0.3.0";
+/** The first prosefix release with the JSON contract this plugin reads: keeps and forgets, and `--skip capitals`. */
+export const MIN_VERSION = "0.4.0";
 
 export function searchPath(env: NodeJS.ProcessEnv, extraPath: string[], home: string): string[] {
 	const fromEnv = (env.PATH ?? "").split(delimiter).filter(Boolean);

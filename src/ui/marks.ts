@@ -15,6 +15,8 @@ export interface ChangeMark {
 	runId: string;
 	path: string;
 	change: AppliedChange;
+	/** The change's state when the mark was made. The change object changes in place, so it is kept here. */
+	undone: boolean;
 }
 
 /** What the marks' buttons do. The plugin supplies them. */
@@ -47,7 +49,7 @@ const deletionDecoration = Decoration.widget({ widget: new DeletionWidget(), sid
 function decorations(marks: ChangeMark[]): DecorationSet {
 	return Decoration.set(marks.map((m) => {
 		if (m.from === m.to) return deletionDecoration.range(m.from);
-		return (m.change.undone ? undoneDecoration : markDecoration).range(m.from, m.to);
+		return (m.undone ? undoneDecoration : markDecoration).range(m.from, m.to);
 	}), true);
 }
 
@@ -67,11 +69,22 @@ export function mapMarks(marks: ChangeMark[], tr: Transaction): ChangeMark[] {
 	});
 }
 
+/** Whether two lists mark the same changes in the same places and states. */
+function sameMarks(a: ChangeMark[], b: ChangeMark[]): boolean {
+	return a.length === b.length && a.every((m, i) => {
+		const n = b[i];
+		return n !== undefined && m.from === n.from && m.to === n.to && m.change === n.change && m.undone === n.undone;
+	});
+}
+
 export const marksField = StateField.define<{ marks: ChangeMark[]; deco: DecorationSet }>({
 	create: () => ({ marks: [], deco: Decoration.none }),
 	update(value, tr) {
 		for (const effect of tr.effects) {
-			if (effect.is(setMarks)) return { marks: effect.value, deco: decorations(effect.value) };
+			if (!effect.is(setMarks)) continue;
+			// The same marks again keep their elements, so a refresh doesn't end a hover over one.
+			if (sameMarks(effect.value, value.marks)) return value;
+			return { marks: effect.value, deco: decorations(effect.value) };
 		}
 		if (!tr.docChanged || value.marks.length === 0) return value;
 		const marks = mapMarks(value.marks, tr);

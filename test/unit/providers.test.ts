@@ -62,7 +62,7 @@ describe("explainFailure", () => {
 		expect(explainFailure(OTHER, "403 Forbidden")).toBe("The key didn't work. Check it, then try again.");
 	});
 
-	// Errors as prosefix 0.3.0 reports them.
+	// Errors as prosefix reports them in the summary.
 	it("says the server had a problem when the model behind it failed", () => {
 		const down = "custom returned HTTP 500: {\"error\":{\"message\":\"litellm.InternalServerError: Cannot connect\"}}";
 		expect(explainFailure(OTHER, down)).toBe("The language model's server had a problem. Try again in a while.");

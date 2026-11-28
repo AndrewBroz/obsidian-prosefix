@@ -26,7 +26,7 @@ The plugin works on macOS only for now. On other systems it loads, says so, and 
 
 If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
 
-The plugin needs prosefix 0.3.0 or newer. If yours is older, the panel shows the command that updates it.
+The plugin needs prosefix 0.4.0 or newer. If yours is older, the panel shows the command that updates it.
 
 ## Use
 
@@ -79,8 +79,8 @@ The plugin sets no hotkeys of its own. You can add some under **Settings → Hot
   lists for a folder run.
 - **Undo** next to a change in Review all, or on its mark in the note, undoes that change alone. The note's other
   changes stay. The change stays listed as undone, with **Redo** to make it again. prosefix remembers the undo, so
-  later runs on the note leave that text as it is. (This needs prosefix 0.4.0 or later. With an older prosefix,
-  Review all says it may make the change again.)
+  later runs on the note leave that text as it is. If prosefix can't record the undo, Review all says it may make
+  the change again.
 
 Undo this note and Undo run reverse the whole run: they put the text back, and prosefix forgets the answers and undos
 you gave in that run. Answers from earlier runs stay.

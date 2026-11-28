@@ -246,8 +246,7 @@ export class RunController {
 			if (failures.length > 0) throw failures[0];
 			run.skipped = summary.skipped;
 			hasEndpoint = summary.endpoint !== null;
-			// prosefix 0.3.0 has no `error`; the run then has no modelError, and modelFailure reads the questions.
-			if (summary.endpoint && "error" in summary.endpoint) run.modelError = summary.endpoint.error ?? null;
+			run.modelError = summary.endpoint?.error ?? null;
 			run.state = "done";
 		} catch (e) {
 			await applying;
@@ -686,8 +685,8 @@ export class RunController {
 	}
 
 	/**
-	 * Sends the forgets to prosefix, after any prosefix work in flight. False when prosefix couldn't take them, such as
-	 * a prosefix before 0.4.0.
+	 * Sends the forgets to prosefix, after any prosefix work in flight. False when prosefix couldn't take them: it
+	 * failed, or couldn't be found.
 	 */
 	private async forget(decisions: Forget[]): Promise<boolean> {
 		if (decisions.length === 0) return true;
