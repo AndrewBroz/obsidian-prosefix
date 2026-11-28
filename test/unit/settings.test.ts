@@ -60,15 +60,25 @@ describe("mergeSettings", () => {
 
 	it("keeps valid saved values", () => {
 		const saved: Settings = {
-			english: "us", style: "ap", model: "cached", showRunDialog: false, showMarks: false, skip: ["typos"], jobs: 4, timeout: 30,
-			modelSkipped: true,
+			english: "us", style: "ap", model: "cached", showRunDialog: false, showMarks: false, capitals: false,
+			skip: ["typos"], jobs: 4, timeout: 30, modelSkipped: true,
 		};
 		expect(mergeSettings(saved)).toEqual(saved);
 	});
 
 	it("falls back to the default for a value of the wrong kind", () => {
-		const merged = mergeSettings({ english: "fr", skip: "typos", jobs: "4", showRunDialog: 1, showMarks: "no", timeout: -2, modelSkipped: "yes" });
+		const merged = mergeSettings({
+			english: "fr", skip: "typos", jobs: "4", showRunDialog: 1, showMarks: "no", timeout: -2, modelSkipped: "yes",
+			capitals: "no",
+		});
 		expect(merged).toEqual(DEFAULT_SETTINGS);
+	});
+
+	it("fixes capital letters unless the setting is off", () => {
+		expect(DEFAULT_SETTINGS.capitals).toBe(true);
+		expect(runOptions({ ...DEFAULT_SETTINGS, skip: ["typos"] }).skip).toEqual(["typos"]);
+		expect(runOptions({ ...DEFAULT_SETTINGS, capitals: false, skip: ["typos"] }).skip).toEqual(["typos", "capitals"]);
+		expect(runOptions({ ...DEFAULT_SETTINGS, capitals: false, skip: ["capitals"] }).skip).toEqual(["capitals"]);
 	});
 
 	it("does not share the default skip list", () => {

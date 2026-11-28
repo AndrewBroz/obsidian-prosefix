@@ -41,6 +41,9 @@ const defaults: Section = () => ({
 		control("model", "Language model", "Whether prosefix may ask a language model about hard cases.", {
 			type: "dropdown", options: MODEL_LABELS,
 		}),
+		control("capitals", "Fix capital letters", "Capitalize the first word of a sentence, and names such as Paris or June. When a word could be a name or an ordinary word, the language model decides, or prosefix asks you.", {
+			type: "toggle",
+		}),
 		control("showRunDialog", "Ask before each run", "Show the options before prosefix runs.", { type: "toggle" }),
 		control("showMarks", "Mark changes in notes", "Highlight the changes from a note's latest run in the note. Point at one to see what it was, or to undo it.", {
 			type: "toggle",

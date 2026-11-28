@@ -10,6 +10,8 @@ export interface Settings {
 	showRunDialog: boolean;
 	/** Mark the changes of each note's newest run in its editor (marks.ts). */
 	showMarks: boolean;
+	/** Fix capital letters: sentence starts and names such as "paris". Off adds "capitals" to the tiers skipped. */
+	capitals: boolean;
 	skip: string[];
 	jobs: number | null;
 	timeout: number | null;
@@ -18,7 +20,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-	english: "detect", style: "", model: "auto", showRunDialog: true, showMarks: true, skip: [], jobs: null, timeout: null,
+	english: "detect", style: "", model: "auto", showRunDialog: true, showMarks: true, capitals: true, skip: [],
+	jobs: null, timeout: null,
 	modelSkipped: false,
 };
 
@@ -86,6 +89,7 @@ export function mergeSettings(saved: unknown): Settings {
 		model: MODELS.includes(s.model as string) ? (s.model as ModelUse) : d.model,
 		showRunDialog: typeof s.showRunDialog === "boolean" ? s.showRunDialog : d.showRunDialog,
 		showMarks: typeof s.showMarks === "boolean" ? s.showMarks : d.showMarks,
+		capitals: typeof s.capitals === "boolean" ? s.capitals : d.capitals,
 		skip: Array.isArray(s.skip) && s.skip.every((x) => typeof x === "string") ? [...s.skip] : [],
 		jobs: positive(s.jobs) ? s.jobs : d.jobs,
 		timeout: positive(s.timeout) ? s.timeout : d.timeout,
@@ -94,8 +98,9 @@ export function mergeSettings(saved: unknown): Settings {
 }
 
 export function runOptions(settings: Settings): RunOptions {
-	const { english, style, model, skip, jobs, timeout } = settings;
-	return { english, style, model, skip: [...skip], jobs, timeout };
+	const { english, style, model, capitals, skip, jobs, timeout } = settings;
+	const skipped = capitals || skip.includes("capitals") ? [...skip] : [...skip, "capitals"];
+	return { english, style, model, skip: skipped, jobs, timeout };
 }
 
 /** "Don't show this again" in the run dialog: its choices become the defaults, and runs stop asking. */

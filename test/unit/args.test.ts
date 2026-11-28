@@ -27,6 +27,6 @@ describe("runArgs", () => {
 	});
 
 	it("lists prosefix's tiers", () => {
-		expect(TIERS).toHaveLength(14);
+		expect(TIERS).toHaveLength(15);
 	});
 });

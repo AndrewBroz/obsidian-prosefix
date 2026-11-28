@@ -20,7 +20,7 @@ export interface RunOptions {
 /** prosefix's own list of tiers, for validating the "skip" setting. */
 export const TIERS = [
 	"variety", "guide", "ambiguous", "numbers", "serial-comma", "abbreviations", "punctuation",
-	"hygiene", "mechanical", "basics", "typos", "adjudicated", "compounds", "commas",
+	"hygiene", "mechanical", "basics", "typos", "adjudicated", "capitals", "compounds", "commas",
 ];
 
 /** `llmOverride` wins over the model option. The plugin uses it to re-run from the cache after answers. */
