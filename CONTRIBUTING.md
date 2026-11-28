@@ -1,7 +1,7 @@
 # Contributing to prosefix
 
 Thanks for helping. Bug reports and feature requests go in
-[GitHub issues](https://github.com/andrewbroz/prosefix-obsidian/issues).
+[GitHub issues](https://github.com/andrewbroz/obsidian-prosefix/issues).
 
 ## Setup
 
