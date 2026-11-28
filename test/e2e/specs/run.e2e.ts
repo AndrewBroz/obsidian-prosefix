@@ -336,6 +336,25 @@ describe("Runs", function() {
 		await noticeShown("Restored 2 notes.");
 	});
 
+	it("asks once about an edited note when Undo run is clicked twice", async function() {
+		await fixDrafts();
+		// essay.md is edited after the run, so undoing it asks first.
+		await browser.executeObsidian(async ({ app }) => {
+			const file = app.vault.getFileByPath("Drafts/essay.md");
+			if (file) await app.vault.process(file, (text) => `${text}Edited after the run.\n`);
+		});
+		const undo = await byText(`${NEWEST} .prosefix-run-actions button`, "Undo run");
+		await browser.execute((el) => {
+			el.click();
+			el.click();
+		}, undo as unknown as HTMLElement);
+		await browser.$(".modal-container").waitForExist();
+		await settle(500);
+		expect(await browser.$$(".modal-container").length).toBe(1);
+		await browser.keys("Escape");
+		await browser.$(".modal-container").waitForExist({ reverse: true });
+	});
+
 	it("review all lists the changes", async function() {
 		await fixDrafts();
 		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();

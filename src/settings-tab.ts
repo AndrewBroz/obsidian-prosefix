@@ -118,6 +118,8 @@ const status: Section = (tab) => {
 const SECTIONS: Section[] = [defaults, languageModel, status, advanced];
 
 export class ProsefixSettingTab extends PluginSettingTab {
+	/** True from a Change model click until its modal closes. */
+	private changingModel = false;
 	/** One setup check serves every row while the tab is open. */
 	private check: Promise<SetupCheck> | null = null;
 	private watchers = new Set<(check: SetupCheck | null) => void>();
@@ -155,11 +157,19 @@ export class ProsefixSettingTab extends PluginSettingTab {
 		});
 	}
 
+	/**
+	 * Opens Change model once the setup check is in. A second click while the check runs or the modal is open does
+	 * nothing, so two quick clicks don't open two modals.
+	 */
 	changeModel(): void {
+		if (this.changingModel) return;
+		this.changingModel = true;
 		void (this.check ??= checkSetup(this.plugin)).then((check) => {
 			const endpoint = check.doctor?.endpoint;
 			const current = { url: endpoint?.url ?? null, model: endpoint?.model ?? null };
-			new ModelModal(this.app, this.plugin, current, () => this.refresh()).open();
+			new ModelModal(this.app, this.plugin, current, () => this.refresh(), () => {
+				this.changingModel = false;
+			}).open();
 		});
 	}
 

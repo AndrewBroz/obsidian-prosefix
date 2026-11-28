@@ -64,6 +64,8 @@ export class ProsefixView extends ItemView {
 	private fadeTimer: number | null = null;
 	/** Whether each fold the user touched is open, by id, so a re-render keeps it. */
 	private folds = new Map<string, boolean>();
+	/** True while an undo runs, with its conflict dialog. */
+	private undoing = false;
 	/** Failed runs already looked at, so one failure brings setup back only once. */
 	private seenFailures = new Set<string>();
 
@@ -278,12 +280,12 @@ export class ProsefixView extends ItemView {
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
 		if (applied > 0) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
-				new ReviewAllModal(this.app, run, (path) => this.undoNote(run, path)).open();
+				new ReviewAllModal(this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path))).open();
 			});
 		}
 		if (run.notes.some(canUndoNote)) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Undo run" })
-				.addEventListener("click", () => void this.undoRun(run));
+				.addEventListener("click", () => void this.oneUndo(() => this.undoRun(run)));
 		}
 		const failure = modelFailure(run);
 		if (failure) {
@@ -312,7 +314,7 @@ export class ProsefixView extends ItemView {
 			});
 			if (run.state !== "running" && canUndoNote(note)) {
 				head.createEl("button", { cls: "prosefix-quiet", text: "Undo this note" })
-					.addEventListener("click", () => void this.undoNote(run, note.path));
+					.addEventListener("click", () => void this.oneUndo(() => this.undoNote(run, note.path)));
 			}
 		}
 		if (note.status === "skipped" || note.status === "error" || note.status === "conflict") {
@@ -491,6 +493,20 @@ export class ProsefixView extends ItemView {
 			}
 		}
 		this.contentEl.focus({ preventScroll: true });
+	}
+
+	/**
+	 * Runs one undo at a time. An undo waits for the restore before it asks about notes edited since, so a second
+	 * click meanwhile would open a second conflict dialog.
+	 */
+	private async oneUndo(undo: () => Promise<void>): Promise<void> {
+		if (this.undoing) return;
+		this.undoing = true;
+		try {
+			await undo();
+		} finally {
+			this.undoing = false;
+		}
 	}
 
 	private async undoRun(run: Run): Promise<void> {

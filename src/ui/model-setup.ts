@@ -452,6 +452,7 @@ export class ModelModal extends Modal {
 		private plugin: ProsefixPlugin,
 		private current: CurrentModel,
 		private onSaved: () => void,
+		private onClosed: () => void = () => {},
 	) {
 		super(app);
 	}
@@ -469,5 +470,6 @@ export class ModelModal extends Modal {
 		this.setup?.destroy();
 		this.setup = null;
 		this.contentEl.empty();
+		this.onClosed();
 	}
 }
