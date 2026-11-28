@@ -37,16 +37,6 @@ export function minimalEdit(before: string, after: string): { from: number; to: 
 	return { from: prefix, to: before.length - suffix, text: after.slice(prefix, after.length - suffix) };
 }
 
-/**
- * The editor position of offset `offset` in `text`. An editor holds each "\r\n" as one "\n", so every "\r\n"
- * before the offset moves it back by one. Offsets into text without "\r\n" stay as they are.
- */
-export function editorOffset(text: string, offset: number): number {
-	let crlf = 0;
-	for (let i = text.indexOf("\r\n"); i >= 0 && i + 1 < offset; i = text.indexOf("\r\n", i + 2)) crlf++;
-	return offset - crlf;
-}
-
 /** The last `n` characters of `s`, not starting inside a surrogate pair. */
 function tail(s: string, n: number): string {
 	if (n <= 0) return "";
@@ -92,4 +82,37 @@ export function questionContext(
 	if (before.length > beforeBudget) before = `…${tail(before, beforeBudget - 1)}`;
 	if (after.length > afterBudget) after = `${head(after, afterBudget - 1)}…`;
 	return { before, span, after };
+}
+
+// Line endings in an editor. Obsidian's editor ends every line with "\n", whatever the file uses. These are the
+// only places that rule lives.
+
+/**
+ * Whether a note open in an editor still holds the text prosefix read. The editor's text must hash to
+ * `expectedSha`, or be the file's text with the editor's line endings.
+ *
+ * Obsidian's editor ends every line with "\n", whatever the file uses. A folder run reads a CRLF note from disk, so
+ * its hash is of the CRLF text, which the editor never holds. When the editor shows exactly the file with "\n" line
+ * endings (no unsaved edits), it holds what prosefix read. The plugin still writes only prosefix's output, and the
+ * editor turns its line breaks into "\n" as it does for any text. Obsidian saves the note with "\n" after any
+ * edit, so this is the line ending the note ends up with anyway.
+ */
+export function editorHolds(editorText: string, expectedSha: string, fileText: string | null): boolean {
+	if (sha256(editorText) === expectedSha) return true;
+	return fileText !== null && sha256(fileText) === expectedSha && editorLineEnds(fileText) === editorText;
+}
+
+/** The text with the line breaks an editor gives it: "\r\n" and a lone "\r" become "\n", as CodeMirror splits lines. */
+export function editorLineEnds(text: string): string {
+	return text.replace(/\r\n?/g, "\n");
+}
+
+/**
+ * The editor position of offset `offset` in `text`. An editor holds each "\r\n" as one "\n", so every "\r\n"
+ * before the offset moves it back by one. Offsets into text without "\r\n" stay as they are.
+ */
+export function editorOffset(text: string, offset: number): number {
+	let crlf = 0;
+	for (let i = text.indexOf("\r\n"); i >= 0 && i + 1 < offset; i = text.indexOf("\r\n", i + 2)) crlf++;
+	return offset - crlf;
 }

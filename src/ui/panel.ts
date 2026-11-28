@@ -14,8 +14,7 @@ import { editorView, highlightRange } from "./highlight";
 import { EditChoiceModal, UndoConflictModal } from "./modals";
 import { ReviewAllModal } from "./review-all";
 import { SetupWizard } from "./setup";
-import { editorLineEnds } from "../runs/notes-io";
-import { editorOffset } from "../text";
+import { editorLineEnds, editorOffset } from "../text";
 
 export const VIEW_TYPE = "prosefix-panel";
 

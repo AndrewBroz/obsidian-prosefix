@@ -9,9 +9,9 @@ import type { Decision, ReviewItem } from "../../src/prosefix/contract";
 import { ANSWER_NOT_APPLIED, QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
 import { appliedCount, openQuestions } from "../../src/runs/model";
-import { editorHolds, editorLineEnds, type NoteIO } from "../../src/runs/notes-io";
+import type { NoteIO } from "../../src/runs/notes-io";
 import { RunStore } from "../../src/runs/store";
-import { sha256 } from "../../src/text";
+import { editorHolds, editorLineEnds, sha256 } from "../../src/text";
 import { MemoryAdapter } from "./memory-adapter";
 
 const FAKE_DIR = resolve(__dirname, "../fixtures/fake-prosefix");
@@ -234,6 +234,26 @@ describe("RunController", () => {
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
 		expect(io.editors.get(ESSAY)).toBe("Line one the.\nLine two.\n");
 		expect(note(run, ESSAY).written).toBe(sha256("Line one the.\nLine two.\n"));
+	});
+
+	it("doesn't take a CRLF note opened after its write for an edited one", async () => {
+		const { io, state, ctl } = setup();
+		const path = "CRLF/crlf.md";
+		io.set(path, fixture("crlf").original ?? "");
+		// The note is closed during the run, so the file gets the CRLF output.
+		const run = await ctl.start({ path: "CRLF", isFolder: true }, opts);
+		expect(io.notes.get(path)).toBe(fixture("crlf").output);
+		// Opened afterwards: the editor holds it with "\n" line endings.
+		io.editors.set(path, editorLineEnds(io.notes.get(path) ?? ""));
+		const q = question(run, path, "licence");
+		ctl.answer(run.id, { note: path, key: q.key ?? "", choice: "licence" });
+		await ctl.flush();
+		expect(io.editors.get(path)).toContain("has a licence here");
+		expect(note(run, path).editedSinceWrite).toBe(false);
+		// The decision's offsets point into the editor's text, which prosefix re-ran on.
+		const lf = editorLineEnds(fixture("crlf").output ?? "");
+		expect(decided(state).map((d) => lf.slice(d.start, d.end))).toEqual(["license"]);
+		expect(await ctl.undoNote(run.id, path)).toBe("restored");
 	});
 
 	it("still finds a conflict in a CRLF note edited in its editor", async () => {

@@ -406,6 +406,24 @@ describe("Runs", function() {
 		await setEssayEditor(ESSAY.original);
 	});
 
+	it("undoes a CRLF note opened and answered after the run, with no conflict", async function() {
+		// The note is closed during the run, so the file gets the CRLF output.
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "CRLF", isFolder: true });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		await openNote("CRLF/crlf.md", "source");
+		const crlfCard = `${NEWEST} .prosefix-card[data-card$="|CRLF/crlf.md|5c2e8a0d4b6f1e3a7c9d0b2f"]`;
+		await (await byText(`${crlfCard} button.prosefix-option`, "licence")).click();
+		await idle();
+		expect(await noteText("CRLF/crlf.md")).toContain("has a licence here");
+		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Undo run")).click();
+		await noticeShown("Restored 1 note.");
+		expect(await browser.$$(".modal-container").length).toBe(0);
+		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.original.replace(/\r\n/g, "\n"));
+	});
+
 	it("fixes a CRLF note open in an editor, and marks its words past the first line", async function() {
 		await openNote("CRLF/crlf.md", "source");
 		// The editor holds the note with "\n" line endings; the file keeps "\r\n" until the editor saves.
@@ -423,6 +441,5 @@ describe("Runs", function() {
 		const highlight = browser.$(".workspace-leaf .prosefix-highlight");
 		await highlight.waitForExist();
 		await expect(highlight).toHaveText("license");
-
 	});
 });

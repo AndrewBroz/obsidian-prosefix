@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { editorLineEnds } from "../../src/runs/notes-io";
-import { editorOffset, minimalEdit, questionContext, sha256 } from "../../src/text";
+import { editorHolds, editorLineEnds, editorOffset, minimalEdit, questionContext, sha256 } from "../../src/text";
 
 describe("sha256", () => {
 	it("hashes UTF-8 text", () => {
@@ -51,6 +50,33 @@ describe("minimalEdit", () => {
 		const e = minimalEdit(before, after);
 		expect(e).toEqual({ from: 1, to: 3, text: "\u{1F200}" });
 		expect(e && apply(before, e)).toBe(after);
+	});
+});
+
+describe("editorHolds", () => {
+	const crlf = "Line one teh.\r\nLine two.\r\n";
+
+	it("matches an editor that shows the CRLF file with LF line endings", () => {
+		expect(editorHolds("Line one teh.\nLine two.\n", sha256(crlf), crlf)).toBe(true);
+	});
+
+	it("matches text that hashes to the expected hash, without the file", () => {
+		expect(editorHolds("Same.\n", sha256("Same.\n"), null)).toBe(true);
+	});
+
+	it("refuses an editor with unsaved edits", () => {
+		expect(editorHolds("Line one teh.\nEdited.\n", sha256(crlf), crlf)).toBe(false);
+	});
+
+	it("refuses when the file isn't what prosefix read", () => {
+		const changed = "Line one teh.\r\nLine two!\r\n";
+		expect(editorHolds(editorLineEnds(changed), sha256(crlf), changed)).toBe(false);
+	});
+});
+
+describe("editorLineEnds", () => {
+	it("turns CRLF and a lone CR into LF", () => {
+		expect(editorLineEnds("a\r\nb\rc\n")).toBe("a\nb\nc\n");
 	});
 });
 

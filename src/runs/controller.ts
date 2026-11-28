@@ -4,7 +4,7 @@
 import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
-import { sha256 } from "../text";
+import { editorHolds, editorOffset, sha256 } from "../text";
 import { openQuestions, type NoteState, type Run } from "./model";
 import type { NoteIO } from "./notes-io";
 import { newRunId, type RunStore } from "./store";
@@ -48,8 +48,11 @@ function plainError(e: unknown): NonNullable<Run["error"]> {
 interface Batch {
 	runId: string;
 	path: string;
-	/** Each answer with its question and the question's word, taken when it was answered: a re-run replaces both. */
-	items: Array<{ answer: Answer; item: ReviewItem; word: string }>;
+	/**
+	 * Each answer with its question, the question's word and the note's text, taken when it was answered: a re-run
+	 * replaces all three. The question's offsets point into that text.
+	 */
+	items: Array<{ answer: Answer; item: ReviewItem; word: string; text: string }>;
 	timer: number | null;
 }
 
@@ -352,7 +355,7 @@ export class RunController {
 			note.questions.splice(index, 1);
 			note.pendingKeys.push(a.key);
 			const word = note.text.slice(item.start, item.end);
-			const items = [...(batch?.items ?? []), { answer: a, item, word }];
+			const items = [...(batch?.items ?? []), { answer: a, item, word, text: note.text }];
 			this.batches.set(k, { runId, path: a.note, items, timer: batch?.timer ?? null });
 		} else {
 			// A second answer to a question that hasn't been sent yet replaces the first.
@@ -417,10 +420,15 @@ export class RunController {
 			const work = this.cacheWork.then(async () => {
 				const prosefix = await this.deps.prosefix();
 				const full = io.fullPath(note.path);
-				await prosefix.decide(batch.items.map(({ answer, item, word }) => ({
-					path: full, key: answer.key, choice: answer.choice, word, options: item.options, start: item.start, end: item.end,
-				})), { timeoutMs: this.rerunTimeoutMs });
 				const stdinText = io.openEditorText(note.path);
+				// prosefix places an answer by its offsets in the text it re-runs on. That is the editor's text when the
+				// note is open, which holds "\n" where the text the question came from may hold "\r\n".
+				const place = (text: string, offset: number | undefined): number | undefined =>
+					offset === undefined || stdinText === null ? offset : editorOffset(text, offset);
+				await prosefix.decide(batch.items.map(({ answer, item, word, text }) => ({
+					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
+					start: place(text, item.start), end: place(text, item.end),
+				})), { timeoutMs: this.rerunTimeoutMs });
 				const lines: FileLine[] = [];
 				await prosefix.run(
 					runArgs(run.options, this.target(note.path, stdinText), "cached"),
@@ -433,9 +441,7 @@ export class RunController {
 			const { line, stdinText } = await work;
 			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
 			unpend();
-			if (note.written !== null && line.input_sha256 !== undefined && line.input_sha256 !== note.written) {
-				note.editedSinceWrite = true;
-			}
+			await this.checkEdited(note, line, stdinText);
 			await this.applyTo(run, note, line, stdinText, true);
 			this.checkApplied(note, batch, line);
 		} catch (e) {
@@ -458,6 +464,24 @@ export class RunController {
 			else this.saveSoon(run);
 			this.emit();
 		}
+	}
+
+	/**
+	 * Marks the note edited when the re-run read other text than the plugin last wrote. An editor holds a CRLF note
+	 * with "\n" line endings, so the rule is the write's (editorHolds): the editor's text, or the file's text when the
+	 * editor shows exactly it. When the editor holds what the plugin wrote, `written` becomes the editor's hash.
+	 */
+	private async checkEdited(note: NoteState, line: FileLine, stdinText: string | null): Promise<void> {
+		const read = line.input_sha256;
+		if (note.written === null || read === undefined || read === note.written) return;
+		if (stdinText !== null && sha256(stdinText) === read) {
+			const file = await this.deps.io.read(note.path).catch(() => null);
+			if (editorHolds(stdinText, note.written, file)) {
+				note.written = read;
+				return;
+			}
+		}
+		note.editedSinceWrite = true;
 	}
 
 	/**

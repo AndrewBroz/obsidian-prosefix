@@ -2,8 +2,8 @@
 // cursor and undo history survive; any other note is written with Vault.process.
 import { isAbsolute, relative, sep } from "node:path";
 import { type App, type Editor, FileSystemAdapter, MarkdownView, normalizePath } from "obsidian";
-import { minimalEdit, sha256 } from "../text";
-import { editorHolds, editorLineEnds, walkedByProsefix, type NoteIO } from "./notes-io";
+import { editorHolds, editorLineEnds, minimalEdit, sha256 } from "../text";
+import { walkedByProsefix, type NoteIO } from "./notes-io";
 
 /** Obsidian's path for the vault's root folder. */
 const ROOT = "/";
