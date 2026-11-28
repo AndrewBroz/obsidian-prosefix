@@ -22,7 +22,7 @@ interface ProsefixPlugin {
 }
 type Host = { plugins: { plugins: Record<string, ProsefixPlugin> } };
 
-const LAZY_LABEL = "Accept without reviewing (may contain errors)";
+const LAZY_LABEL = "Accept all without reviewing (may contain errors)";
 const FIXTURES = path.resolve("test/fixtures/fake-prosefix/notes");
 
 interface Fixture {
