@@ -9,8 +9,10 @@ import { parseVersion } from "./locate";
 /**
  * `bad-location`: the location set under Advanced points nowhere and prosefix isn't elsewhere.
  * `too-old`: the version found is below MIN_VERSION.
+ * `timed-out`: prosefix didn't finish in time and was stopped.
  */
-export type ProsefixErrorKind = "not-found" | "bad-location" | "too-old" | "failed" | "bad-output" | "cancelled";
+export type ProsefixErrorKind =
+	| "not-found" | "bad-location" | "too-old" | "failed" | "bad-output" | "cancelled" | "timed-out";
 
 /** What each kind of failure means to the user, and the one thing to do. */
 export const PLAIN_MESSAGES: Record<ProsefixError["kind"], string> = {
@@ -20,6 +22,7 @@ export const PLAIN_MESSAGES: Record<ProsefixError["kind"], string> = {
 	failed: "prosefix stopped with an error. Show details says why. Settings → Status shows what's missing.",
 	"bad-output": "prosefix sent something the plugin doesn't understand. It may need an update.",
 	cancelled: "The run was cancelled.",
+	"timed-out": "prosefix took too long to answer, so it was stopped. Try again.",
 };
 
 export class ProsefixError extends Error {
@@ -50,6 +53,8 @@ interface Spawn {
 	stdin?: string;
 	signal?: AbortSignal;
 	onLine?: (line: string) => void;
+	/** Stops prosefix and rejects with a `timed-out` error when it hasn't finished after this many milliseconds. */
+	timeoutMs?: number;
 }
 
 export class Prosefix {
@@ -61,8 +66,8 @@ export class Prosefix {
 	) {}
 
 	/**
-	 * Runs prosefix, calling `onLine` for each complete stdout line. Rejects with a ProsefixError for a spawn failure
-	 * or an abort. After it settles, `onLine` is never called again.
+	 * Runs prosefix, calling `onLine` for each complete stdout line. Rejects with a ProsefixError for a spawn failure,
+	 * an abort or a timeout. After it settles, `onLine` is never called again.
 	 */
 	private spawnLines(args: string[], opts: Spawn): Promise<Exit> {
 		return new Promise((resolve, reject) => {
@@ -75,15 +80,19 @@ export class Prosefix {
 			let stderr = "";
 			let pending = "";
 			let killTimer: number | null = null;
+			let timeout: number | null = null;
 
 			const settle = (finish: () => void): void => {
 				if (settled) return;
 				settled = true;
 				opts.signal?.removeEventListener("abort", onAbort);
+				if (timeout !== null) window.clearTimeout(timeout);
 				finish();
 			};
 			const fail = (e: ProsefixError): void => {
-				if (!settled && child.exitCode === null && child.signalCode === null) {
+				// A child that never started has no pid, and nothing to kill.
+				const running = child.pid !== undefined && child.exitCode === null && child.signalCode === null;
+				if (!settled && running) {
 					child.kill("SIGTERM");
 					// A process that ignores SIGTERM for 2 s is killed outright.
 					killTimer ??= window.setTimeout(() => child.kill("SIGKILL"), 2000);
@@ -92,6 +101,14 @@ export class Prosefix {
 			};
 			const onAbort = (): void => fail(new ProsefixError("cancelled", "The run was cancelled."));
 			opts.signal?.addEventListener("abort", onAbort);
+			if (opts.timeoutMs !== undefined) {
+				const ms = opts.timeoutMs;
+				timeout = window.setTimeout(() => {
+					const details = [`No answer after ${ms / 1000} s: prosefix ${args.join(" ")}`];
+					if (stderr.trim()) details.push(stderr.trim());
+					fail(new ProsefixError("timed-out", "prosefix took too long.", details.join("\n")));
+				}, ms);
+			}
 
 			const emit = (line: string): void => {
 				if (settled || !line.trim()) return;
@@ -145,10 +162,11 @@ export class Prosefix {
 	}
 
 	/** Runs a command that prints one JSON document. Exit codes in `okCodes` count as a result. */
-	private async json<T>(args: string[], stdin: string | undefined, okCodes: number[]): Promise<T> {
+	private async json<T>(args: string[], stdin: string | undefined, okCodes: number[], timeoutMs?: number): Promise<T> {
 		let stdout = "";
 		const exit = await this.spawnLines(args, {
 			stdin,
+			timeoutMs,
 			onLine: (line) => {
 				stdout += `${line}\n`;
 			},
@@ -180,7 +198,7 @@ export class Prosefix {
 	async run(
 		args: string[],
 		onLine: (line: FileLine) => void,
-		opts: { stdin?: string; signal?: AbortSignal } = {},
+		opts: { stdin?: string; signal?: AbortSignal; timeoutMs?: number } = {},
 	): Promise<SummaryLine> {
 		let summary: SummaryLine | null = null;
 		const exit = await this.spawnLines(args, {
@@ -204,8 +222,8 @@ export class Prosefix {
 		return summary;
 	}
 
-	decide(decisions: Decision[]): Promise<DecideResult> {
-		return this.json<DecideResult>(["--decide"], JSON.stringify({ decisions }), [0]);
+	decide(decisions: Decision[], opts: { timeoutMs?: number } = {}): Promise<DecideResult> {
+		return this.json<DecideResult>(["--decide"], JSON.stringify({ decisions }), [0], opts.timeoutMs);
 	}
 
 	doctor(): Promise<DoctorReport> {

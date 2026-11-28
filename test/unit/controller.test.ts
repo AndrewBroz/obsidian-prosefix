@@ -99,7 +99,9 @@ interface Setup {
 }
 
 function setup(
-	o: { io?: MemoryIO; env?: Record<string, string>; prosefix?: () => Promise<Prosefix>; saveMs?: number } = {},
+	o: {
+		io?: MemoryIO; env?: Record<string, string>; prosefix?: () => Promise<Prosefix>; saveMs?: number; rerunTimeoutMs?: number;
+	} = {},
 ): Setup {
 	const io = o.io ?? new MemoryIO(tempDir());
 	for (const name of NAMES) io.set(`Drafts/${name}.md`, fixture(name).original ?? "Some text.\n");
@@ -109,7 +111,9 @@ function setup(
 	const state = tempDir();
 	const pf = new Prosefix(FAKE, { ...process.env, FAKE_PROSEFIX_STATE: state, ...o.env });
 	const prosefix = o.prosefix ?? (() => Promise.resolve(pf));
-	return { io, store, state, ctl: new RunController({ io, store, prosefix, batchMs: 20, saveMs: o.saveMs }) };
+	return { io, store, state, ctl: new RunController({
+		io, store, prosefix, batchMs: 20, saveMs: o.saveMs, rerunTimeoutMs: o.rerunTimeoutMs,
+	}) };
 }
 
 function note(run: Run, path: string): Run["notes"][number] {
@@ -404,6 +408,27 @@ describe("RunController", () => {
 		expect(note(run, ESSAY)).toMatchObject({ status: "conflict", reason: CONFLICT, questions: [], pendingKeys: [] });
 		expect(io.notes.get(ESSAY)).toBe("Edited by hand.\n");
 		expect(decided(state).map((d) => d.key)).toEqual([licence.key]);
+	});
+
+	it("stops a hung re-run, so later answers still go out", async () => {
+		const good = new Prosefix(FAKE, { ...process.env, FAKE_PROSEFIX_STATE: tempDir() });
+		const hung = new Prosefix(script("cat > /dev/null\nwhile true; do sleep 0.1; done"), process.env);
+		let current = good;
+		const { io, ctl } = setup({ prosefix: () => Promise.resolve(current), rerunTimeoutMs: 300 });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+
+		current = hung;
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
+		await ctl.flush();
+		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: PLAIN_MESSAGES["timed-out"], pendingKeys: [] });
+		expect(note(run, ESSAY).details).toContain("No answer after 0.3 s");
+		expect(note(run, ESSAY).questions.map((q) => q.key)).toContain(licence.key);
+
+		current = good;
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
+		await ctl.flush();
+		expect(io.notes.get(ESSAY)).toContain("needed a licence for");
 	});
 
 	it("a re-run without a file line puts its questions back", async () => {

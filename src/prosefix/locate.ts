@@ -1,7 +1,7 @@
 // Finds the prosefix executable and builds the environment it runs in. Obsidian starts with a minimal PATH,
 // so the usual Homebrew and pip locations are added.
 import { constants } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 export const MAC_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
@@ -23,8 +23,10 @@ export function buildEnv(
 	return { ...base, PATH: searchPath(base, extraPath, home).join(delimiter), ...extraEnv };
 }
 
+/** A regular file the user may run. `stat` follows symlinks, as Homebrew's links need. A directory is never one. */
 async function isExecutable(path: string): Promise<boolean> {
 	try {
+		if (!(await stat(path)).isFile()) return false;
 		await access(path, constants.X_OK);
 		return true;
 	} catch {
@@ -54,17 +56,31 @@ export function parseEnvLines(text: string): Record<string, string> {
 	return env;
 }
 
-/** Reads the version from `prosefix 0.3.0`. */
+/**
+ * Reads the version from `prosefix 0.3.0`. PEP 440 pre-, post- and development releases count too, such as
+ * `0.4.0rc1`, `0.4.0b2`, `0.4.0.dev1` or `0.3.0.post1`.
+ */
 export function parseVersion(stdout: string): string | null {
-	return /^prosefix (\d+(?:\.\d+)*)\s*$/m.exec(stdout)?.[1] ?? null;
+	return /^prosefix (\d+(?:\.\d+)*(?:[._-]?(?:a|b|c|rc|alpha|beta|pre|preview|dev|post)\d*)*)\s*$/im.exec(stdout)?.[1] ?? null;
 }
 
+/** A version's release numbers, and whether it is a pre-release or development release, which come before it. */
+function splitVersion(v: string): { release: number[]; early: boolean } {
+	const [, release = "", rest = ""] = /^(\d+(?:\.\d+)*)(.*)$/.exec(v) ?? [];
+	return { release: release.split(".").map(Number), early: /^[._-]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)/i.test(rest) };
+}
+
+/**
+ * Compares by the release numbers. A pre-release of a newer release counts (0.4.0rc1 is at least 0.3.0), but a
+ * pre-release of `min` itself is below it (0.3.0rc1 is older than 0.3.0), as PEP 440 orders them. A post-release
+ * counts as its release.
+ */
 export function versionAtLeast(v: string, min: string): boolean {
-	const a = v.split(".").map(Number);
-	const b = min.split(".").map(Number);
-	for (let i = 0; i < Math.max(a.length, b.length); i++) {
-		const diff = (a[i] ?? 0) - (b[i] ?? 0);
+	const a = splitVersion(v);
+	const b = splitVersion(min);
+	for (let i = 0; i < Math.max(a.release.length, b.release.length); i++) {
+		const diff = (a.release[i] ?? 0) - (b.release[i] ?? 0);
 		if (diff !== 0) return diff > 0;
 	}
-	return true;
+	return !a.early || b.early;
 }

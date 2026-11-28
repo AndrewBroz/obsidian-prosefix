@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -50,6 +50,20 @@ describe("findExecutable", () => {
 		expect(await findExecutable("prosefix", [plain, good], "/nonexistent/prosefix")).toBe(join(good, "prosefix"));
 	});
 
+	it("skips a directory, even one the user may enter", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "locate-"));
+		mkdirSync(join(dir, "prosefix"));
+		const good = dirWith("prosefix", 0o755);
+		expect(await findExecutable("prosefix", [dir, good], join(dir, "prosefix"))).toBe(join(good, "prosefix"));
+	});
+
+	it("follows a symlink to an executable", async () => {
+		const good = dirWith("prosefix", 0o755);
+		const links = mkdtempSync(join(tmpdir(), "locate-"));
+		symlinkSync(join(good, "prosefix"), join(links, "prosefix"));
+		expect(await findExecutable("prosefix", [links])).toBe(join(links, "prosefix"));
+	});
+
 	it("returns null when nothing is found", async () => {
 		expect(await findExecutable("prosefix", [mkdtempSync(join(tmpdir(), "locate-"))])).toBeNull();
 	});
@@ -70,8 +84,22 @@ describe("versions", () => {
 		expect(versionAtLeast("1.0", "0.3.0")).toBe(true);
 	});
 
+	it("compares pre-releases by their release", () => {
+		expect(versionAtLeast("0.4.0rc1", "0.3.0")).toBe(true);
+		expect(versionAtLeast("0.4.0.dev1", "0.3.0")).toBe(true);
+		expect(versionAtLeast("0.3.0rc1", "0.3.0")).toBe(false);
+		expect(versionAtLeast("0.3.0.dev1", "0.3.0")).toBe(false);
+		expect(versionAtLeast("0.3.0.post1", "0.3.0")).toBe(true);
+		expect(versionAtLeast("0.2.9rc1", "0.3.0")).toBe(false);
+	});
+
 	it("parses the version output", () => {
 		expect(parseVersion("prosefix 0.3.0\n")).toBe("0.3.0");
+		expect(parseVersion("prosefix 0.4.0rc1\n")).toBe("0.4.0rc1");
+		expect(parseVersion("prosefix 0.4.0.dev1")).toBe("0.4.0.dev1");
+		expect(parseVersion("prosefix 0.4.0b2")).toBe("0.4.0b2");
+		expect(parseVersion("prosefix 0.3.0.post1")).toBe("0.3.0.post1");
+		expect(parseVersion("prosefix 0.4.0-nightly")).toBeNull();
 		expect(parseVersion("something else")).toBeNull();
 	});
 });

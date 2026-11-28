@@ -24,6 +24,12 @@ const BATCH_MS = 500;
  * note of a big folder would rewrite it hundreds of times. A write is saved at once, for its undo record.
  */
 const SAVE_MS = 1000;
+/**
+ * How long `--decide` or a cached re-run may take before it is stopped. Neither calls the language model, so they
+ * take seconds even on a long note. Two minutes leaves room for a slow Mac, and stops a hung prosefix before it
+ * holds up every later answer (re-runs go one at a time).
+ */
+const RERUN_TIMEOUT_MS = 120_000;
 /** The plugin's own reasons for a note's status. They are plain words already. */
 export const CONFLICT = "Changed during the run. Run again.";
 export const MISSING = "The note was moved or deleted during the run.";
@@ -84,14 +90,18 @@ export class RunController {
 	private cacheWork: Promise<unknown> = Promise.resolve();
 	private batchMs: number;
 	private saveMs: number;
+	private rerunTimeoutMs: number;
 	/** Aborted by `destroy`. It stops re-runs in flight, and later calls do nothing. */
 	private unload = new AbortController();
 
 	constructor(
-		private deps: { io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number; saveMs?: number },
+		private deps: {
+			io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number; saveMs?: number; rerunTimeoutMs?: number;
+		},
 	) {
 		this.batchMs = deps.batchMs ?? BATCH_MS;
 		this.saveMs = deps.saveMs ?? SAVE_MS;
+		this.rerunTimeoutMs = deps.rerunTimeoutMs ?? RERUN_TIMEOUT_MS;
 	}
 
 	on(event: "change", cb: () => void): () => void {
@@ -393,13 +403,13 @@ export class RunController {
 				const full = io.fullPath(note.path);
 				await prosefix.decide(batch.items.map(({ answer, item, word }) => ({
 					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
-				})));
+				})), { timeoutMs: this.rerunTimeoutMs });
 				const stdinText = io.openEditorText(note.path);
 				const lines: FileLine[] = [];
 				await prosefix.run(
 					runArgs(run.options, this.target(note.path, stdinText), "cached"),
 					(line) => lines.push(line),
-					{ stdin: stdinText ?? undefined, signal: this.unload.signal },
+					{ stdin: stdinText ?? undefined, signal: this.unload.signal, timeoutMs: this.rerunTimeoutMs },
 				);
 				return { line: lines[0], stdinText };
 			});
