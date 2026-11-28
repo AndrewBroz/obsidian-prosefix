@@ -41,6 +41,11 @@ describe("suggestionText", () => {
 		expect(suggestionText(question({ start: word, end: word + 4, suggestion: "finest" }), text)).toBe("Suggested: finest");
 	});
 
+	it("drops the full stop a model puts at the end of its reason", () => {
+		expect(suggestionText(question({ suggestion: "programme", reason: "Theatre programme.", confidence: 0.5 }), ""))
+			.toBe("Suggested: programme (Theatre programme, 50% sure)");
+	});
+
 	it("is null without a suggestion", () => {
 		expect(suggestionText(question({ suggestion: null }), "")).toBeNull();
 	});
