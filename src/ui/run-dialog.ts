@@ -2,7 +2,7 @@
 // stay in settings. With "Don't show this again", the choices become the defaults (rememberRunChoices).
 import { type App, Modal, Setting } from "obsidian";
 import type { English, ModelUse, RunOptions, StyleGuide } from "../prosefix/args";
-import { ENGLISH_LABELS, MODEL_LABELS, runOptions, STYLE_LABELS, type Settings } from "../settings";
+import { ENGLISH_LABELS, ENGLISH_NAME, MODEL_LABELS, runOptions, STYLE_LABELS, type Settings } from "../settings";
 import { fileName } from "./labels";
 
 export class RunDialog extends Modal {
@@ -26,7 +26,7 @@ export class RunDialog extends Modal {
 		const name = !isFolder ? fileName(path) : path === "/" ? `${this.app.vault.getName()}/` : `${path}/`;
 		this.setTitle(`Fix ${name}`);
 		const el = this.contentEl;
-		new Setting(el).setName("English").addDropdown((d) => d
+		new Setting(el).setName(ENGLISH_NAME).addDropdown((d) => d
 			.addOptions(ENGLISH_LABELS)
 			.setValue(this.options.english)
 			.onChange((v) => (this.options.english = v as English)));

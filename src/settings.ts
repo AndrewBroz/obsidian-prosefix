@@ -62,9 +62,10 @@ export function saveLocal(storage: LocalStorage, local: LocalSettings): void {
 }
 
 /** The words the settings tab and the run dialog show for each choice. */
+export const ENGLISH_NAME = "English variety";
 export const ENGLISH_LABELS: Record<English, string> = { detect: "Match the note", us: "US", uk: "UK" };
 export const STYLE_LABELS: Record<StyleGuide, string> = {
-	"": "Automatic (matches the English chosen above)",
+	"": "Automatic (matches the English variety chosen above)",
 	chicago: "Chicago", gpo: "GPO", ap: "AP", apa: "APA", oxford: "Oxford", guardian: "Guardian", none: "None",
 };
 export const MODEL_LABELS: Record<ModelUse, string> = {

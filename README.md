@@ -37,7 +37,7 @@ Run prosefix in any of these ways:
 - **Fix with prosefix** in the menu of a note or folder in the file list;
 - the buttons at the top of the panel.
 
-Before each run, a dialog asks which English to use, the style guide, and whether to use the language model. Turn on
+Before each run, a dialog asks which English variety to use, the style guide, and whether to use the language model. Turn on
 "Don't show this again" to skip it: your choices become the defaults in Settings, where you can change them.
 
 After a run, the panel shows how many changes were applied and lists the open questions by note. Each card shows
@@ -54,9 +54,11 @@ prosefix remembers your answers. A later run doesn't ask the same question again
 ### Changes in the note
 
 In live preview and source mode, the changes from a note's latest run are marked in the note. A thin bar marks
-where text was deleted. Point at a mark to see what the text was and why it changed. From there you can undo
-the change, hide its mark, or hide every mark in the note. An undone change keeps a faint mark, with Redo. A mark goes away when you edit its words. Reading view
-shows no marks. To turn them off, use **Mark changes in notes** in Settings.
+where text was deleted. Point at a mark to see what the text was and why it changed. Click the mark to keep
+this open; a click elsewhere or Escape closes it. From there you can undo the change, hide its mark, or hide
+every mark in the note. The panel also has **Hide marks in this note**. An undone change keeps a faint mark,
+with Redo. A mark goes away when you edit its words. Reading view shows no marks. To turn them off, use
+**Mark changes in notes** in Settings.
 
 ### Keys
 
@@ -91,7 +93,7 @@ itself, or the words right around it, the plugin leaves it and says so. The plug
 
 ## Settings
 
-- **Defaults:** which English to use (match the note, US or UK), the style guide, whether to use the language
+- **Defaults:** which English variety to use (match the note, US or UK), the style guide, whether to use the language
   model, whether to ask before each run, and whether to mark changes in notes.
 - **Language model:** the model prosefix uses now, and **Change model** to choose another one.
 - **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.

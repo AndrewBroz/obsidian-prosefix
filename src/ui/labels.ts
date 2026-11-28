@@ -67,6 +67,9 @@ export const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
 };
 
 /** Under an undone change that prosefix couldn't be told to keep: it failed, or couldn't be found. */
+/** Hides every mark of a run in one note: on a mark's popover, and in the panel. */
+export const HIDE_NOTE_MARKS = "Hide marks in this note";
+
 export const NOT_KEPT = "prosefix may make this change again the next time it runs on this note.";
 
 /** After undoing a note or a run when prosefix couldn't be told to forget the answers given in it. */

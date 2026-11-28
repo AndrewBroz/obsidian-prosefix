@@ -666,8 +666,12 @@ button.prosefix-lazy {
 	background-color: var(--color-accent);
 }
 
-/* CodeMirror's own tooltip box is light in every theme, so the mark's tooltip takes Obsidian's colours. */
-.cm-tooltip:has(> .prosefix-mark-tooltip) {
+/*
+ * CodeMirror's own tooltip box is light in every theme, so the mark's tooltip takes Obsidian's colours. A hover
+ * tooltip sits in CodeMirror's box; a pinned one is the box itself.
+ */
+.cm-tooltip:has(> .prosefix-mark-tooltip),
+.cm-tooltip.prosefix-mark-tooltip {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
 	background-color: var(--background-primary);
