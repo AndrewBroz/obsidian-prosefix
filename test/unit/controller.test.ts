@@ -864,3 +864,100 @@ describe("RunController", () => {
 		expect(ctl.runs.filter((r) => r.id === run.id)).toEqual([run]);
 	});
 });
+
+describe("undoing one change", () => {
+	const LATE = "Drafts/late.md";
+
+	async function lateRun(o: { editor?: boolean } = {}): Promise<Setup & { run: Run }> {
+		const s = setup();
+		s.io.set(LATE, fixture("late").original ?? "");
+		if (o.editor) s.io.editors.set(LATE, fixture("late").original ?? "");
+		const run = await s.ctl.start({ path: LATE, isFolder: false }, opts);
+		return { ...s, run };
+	}
+
+	function byAfter(run: Run, path: string, after: string): Run["notes"][number]["changes"][number] {
+		const found = note(run, path).changes.find((c) => c.after === after);
+		if (!found) throw new Error(`no change to ${after}`);
+		return found;
+	}
+
+	it("lists the changes in the note, without those a merged change supersedes", async () => {
+		const { run } = await lateRun();
+		expect(note(run, LATE).changes.map((c) => `${c.before}→${c.after}`))
+			.toEqual(["'→’", "—→–", "i→I", "'→’", ",→", "i'm→I’m", "awke→awake"]);
+	});
+
+	it("undoes one change on a line of several and keeps the others", async () => {
+		const { io, ctl, run } = await lateRun();
+		expect(await ctl.undoChange(run.id, LATE, byAfter(run, LATE, "awake"))).toBe("undone");
+		expect(io.notes.get(LATE)).toBe(fixture("late").output?.replace("awake", "awke"));
+		expect(await ctl.undoChange(run.id, LATE, byAfter(run, LATE, "–"))).toBe("undone");
+		expect(io.notes.get(LATE)).toBe(fixture("late").output?.replace("awake", "awke").replace("–", "—"));
+		expect(appliedCount(run)).toBe(5);
+		// The whole note still goes back to how it was.
+		expect(await ctl.undoNote(run.id, LATE)).toBe("restored");
+		expect(io.notes.get(LATE)).toBe(fixture("late").original);
+	});
+
+	it("undoes a change in a note open in an editor", async () => {
+		const { io, ctl, run } = await lateRun({ editor: true });
+		expect(await ctl.undoChange(run.id, LATE, byAfter(run, LATE, ""))).toBe("undone");
+		expect(io.editors.get(LATE)).toBe(fixture("late").output?.replace("late and", "late, and"));
+	});
+
+	it("marks the note restored once every change is undone", async () => {
+		const { io, ctl, run } = await lateRun();
+		// The question is answered first: an open question keeps the note in the run.
+		const practise = question(run, LATE, "practise");
+		ctl.answer(run.id, { note: LATE, key: practise.key ?? "", choice: "KEEP" });
+		await ctl.flush();
+		for (const change of [...note(run, LATE).changes]) expect(await ctl.undoChange(run.id, LATE, change)).toBe("undone");
+		expect(io.notes.get(LATE)).toBe(fixture("late").original);
+		expect(note(run, LATE)).toMatchObject({ status: "unchanged", reason: "Restored.", written: null, changes: [] });
+	});
+
+	it("leaves a change the user edited since, and says so", async () => {
+		const { io, ctl, run } = await lateRun();
+		const edited = (io.notes.get(LATE) ?? "").replace("very awake", "very awoke");
+		io.set(LATE, edited);
+		expect(await ctl.undoChange(run.id, LATE, byAfter(run, LATE, "awake"))).toBe("moved");
+		expect(io.notes.get(LATE)).toBe(edited);
+		expect(appliedCount(run)).toBe(7);
+	});
+
+	it("undoes a change after edits elsewhere, and Undo this note then asks first", async () => {
+		const { io, ctl, run } = await lateRun();
+		const edited = `Added at the top.\n${io.notes.get(LATE) ?? ""}And at the end.\n`;
+		io.set(LATE, edited);
+		expect(await ctl.undoChange(run.id, LATE, byAfter(run, LATE, "I’m"))).toBe("undone");
+		expect(io.notes.get(LATE)).toBe(edited.replace("I’m", "i'm"));
+		expect(await ctl.undoNote(run.id, LATE)).toBe("conflict");
+	});
+
+	it("keeps the open questions on their words", async () => {
+		const { io, ctl, run } = await lateRun();
+		expect(await ctl.undoChange(run.id, LATE, byAfter(run, LATE, "awake"))).toBe("undone");
+		const practise = question(run, LATE, "practise");
+		expect(note(run, LATE).text.slice(practise.start, practise.end)).toBe("practise");
+		ctl.answer(run.id, { note: LATE, key: practise.key ?? "", choice: "practice" });
+		await ctl.flush();
+		expect(io.notes.get(LATE)).toContain("Please practice the speech.");
+	});
+
+	it("finds earlier changes after a re-run, and undoes the re-run's own", async () => {
+		const { io, ctl, run } = await lateRun();
+		await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		const essayRun = ctl.runs[0];
+		if (!essayRun) throw new Error("no run");
+		const licence = question(essayRun, ESSAY, "licence");
+		ctl.answer(essayRun.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
+		await ctl.flush();
+		expect(io.notes.get(ESSAY)).toContain("a licence for");
+		expect(await ctl.undoChange(essayRun.id, ESSAY, byAfter(essayRun, ESSAY, "receive"))).toBe("undone");
+		// The fake's change for an answer is the letters that differ.
+		expect(await ctl.undoChange(essayRun.id, ESSAY, byAfter(essayRun, ESSAY, "c"))).toBe("undone");
+		expect(io.notes.get(ESSAY)).toBe(fixture("essay").output?.replace("receive", "recieve"));
+		expect(run.notes).toHaveLength(1);
+	});
+});

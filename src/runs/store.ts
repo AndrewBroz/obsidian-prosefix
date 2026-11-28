@@ -1,6 +1,7 @@
 // Keeps runs and note snapshots on disk, under the plugin's folder. Layout:
 //   <dir>/<run-id>/run.json
-//   <dir>/<run-id>/snapshots/<sha256 of the note's path>.md
+//   <dir>/<run-id>/snapshots/<sha256 of the note's path>.md   the note before the run, for undo
+//   <dir>/<run-id>/written/<sha256 of the note's path>.md     the note as the plugin last wrote it (places.ts)
 // `dir` is already normalized (the caller uses normalizePath), so this module needs no runtime import of obsidian.
 import type { DataAdapter } from "obsidian";
 import { sha256 } from "../text";
@@ -14,6 +15,9 @@ export function newRunId(now = Date.now()): string {
 	const suffix = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
 	return `${now.toString(36).padStart(9, "0")}-${suffix}`;
 }
+
+/** The copies of a note the store keeps, by folder. */
+type NoteCopy = "snapshots" | "written";
 
 export class RunStore {
 	constructor(
@@ -40,19 +44,35 @@ export class RunStore {
 		await this.ensure(this.runDir(runId));
 	}
 
-	private snapshotPath(runId: string, notePath: string): string {
-		return `${this.runDir(runId)}/snapshots/${sha256(notePath)}.md`;
+	private notePath(runId: string, kind: NoteCopy, notePath: string): string {
+		return `${this.runDir(runId)}/${kind}/${sha256(notePath)}.md`;
 	}
 
-	async saveSnapshot(runId: string, notePath: string, text: string): Promise<void> {
+	private async saveCopy(runId: string, kind: NoteCopy, notePath: string, text: string): Promise<void> {
 		await this.ensureRunDir(runId);
-		await this.ensure(`${this.runDir(runId)}/snapshots`);
-		await this.adapter.write(this.snapshotPath(runId, notePath), text);
+		await this.ensure(`${this.runDir(runId)}/${kind}`);
+		await this.adapter.write(this.notePath(runId, kind, notePath), text);
 	}
 
-	async readSnapshot(runId: string, notePath: string): Promise<string | null> {
-		const path = this.snapshotPath(runId, notePath);
+	private async readCopy(runId: string, kind: NoteCopy, notePath: string): Promise<string | null> {
+		const path = this.notePath(runId, kind, notePath);
 		return (await this.adapter.exists(path)) ? this.adapter.read(path) : null;
+	}
+
+	saveSnapshot(runId: string, notePath: string, text: string): Promise<void> {
+		return this.saveCopy(runId, "snapshots", notePath, text);
+	}
+
+	readSnapshot(runId: string, notePath: string): Promise<string | null> {
+		return this.readCopy(runId, "snapshots", notePath);
+	}
+
+	saveWritten(runId: string, notePath: string, text: string): Promise<void> {
+		return this.saveCopy(runId, "written", notePath, text);
+	}
+
+	readWritten(runId: string, notePath: string): Promise<string | null> {
+		return this.readCopy(runId, "written", notePath);
 	}
 
 	async saveRun(run: Run): Promise<void> {

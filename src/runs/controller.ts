@@ -4,9 +4,10 @@
 import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
-import { answeredPlace, editorHolds, editorOffset, fileOffset, sha256 } from "../text";
-import { openQuestions, type NoteState, type Run } from "./model";
+import { answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, sha256 } from "../text";
+import { openQuestions, type AppliedChange, type NoteState, type Run } from "./model";
 import type { NoteIO } from "./notes-io";
+import { appliedOnly, carry, outputPlaces, setPlaces, shiftPast, throughChanges, undoOne } from "./places";
 import { newRunId, type RunStore } from "./store";
 
 export interface Answer {
@@ -36,6 +37,11 @@ export const MISSING = "The note was moved or deleted during the run.";
 export const RESTORED = "Restored.";
 export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
 export const QUESTIONS_CHANGED = "Some questions changed. Run again to see them.";
+/**
+ * What undoing one change did. "moved": the change's text isn't where the plugin left it, because the note was
+ * edited there. "busy": answers to the note are still being applied.
+ */
+export type ChangeUndo = "undone" | "moved" | "busy" | "conflict" | "missing" | "nothing";
 export const ANSWER_NOT_APPLIED = "prosefix didn't make the change you chose. Show details lists it; edit the note by hand.";
 
 function plainError(e: unknown): NonNullable<Run["error"]> {
@@ -274,7 +280,7 @@ export class RunController {
 				run.notes.push(note);
 			}
 			const written = note.written;
-			await this.applyTo(run, note, line, stdinText, false);
+			await this.applyTo(run, note, line, stdinText, null);
 			run.done++;
 			if (note.written !== written) await this.saveRun(run);
 			else this.saveSoon(run);
@@ -287,9 +293,11 @@ export class RunController {
 
 	/**
 	 * Applies a file line to a note: writes a changed note and takes its questions and notes. On a re-run the new
-	 * changes add to the old ones.
+	 * changes add to the old ones; `rerun` then holds the text prosefix re-ran on, if the plugin read it.
 	 */
-	private async applyTo(run: Run, note: NoteState, line: FileLine, stdinText: string | null, rerun: boolean): Promise<void> {
+	private async applyTo(
+		run: Run, note: NoteState, line: FileLine, stdinText: string | null, rerun: { input: string | null } | null,
+	): Promise<void> {
 		delete note.details;
 		if (line.status === "error" || line.status === "skipped") {
 			Object.assign(note, { status: line.status, reason: line.reason, questions: [], notes: [], dismissed: [], text: "" });
@@ -299,8 +307,12 @@ export class RunController {
 			throw new ProsefixError("bad-output", "A file line has no output.", JSON.stringify(line));
 		}
 		if (line.status === "changed") {
-			if (!(await this.write(run, note, line.output, line.input_sha256, stdinText))) return;
-			note.changes = rerun ? [...note.changes, ...(line.changes ?? [])] : (line.changes ?? []);
+			const { store } = this.deps;
+			const before = rerun && note.changes.some((c) => c.place) ? await store.readWritten(run.id, note.path) : null;
+			const written = await this.write(run, note, line.output, line.input_sha256, stdinText);
+			if (written === null) return;
+			this.placeChanges(note, line, written, rerun && { ...rerun, before });
+			await this.persist(run.id, () => store.saveWritten(run.id, note.path, written));
 		}
 		// A note the plugin has written stays changed, even when a re-run changes nothing more.
 		note.status = note.written === null ? line.status : "changed";
@@ -318,14 +330,40 @@ export class RunController {
 	}
 
 	/**
-	 * Saves a snapshot of what prosefix read, unless the note has one, then writes `output` if the note still hashes
-	 * to `expectedSha`. Returns whether it wrote; otherwise the note is marked.
+	 * Takes the file line's changes into the note, with their places in `written`, the note as the plugin just wrote
+	 * it. On a re-run the earlier changes move from `before`, the note as the plugin wrote it before, through `input`,
+	 * the text prosefix re-ran on, to the output. A change the user edited, or the re-run rewrote, loses its place.
 	 */
-	private async write(run: Run, note: NoteState, output: string, expectedSha: string, stdinText: string | null): Promise<boolean> {
+	private placeChanges(
+		note: NoteState, line: FileLine, written: string, rerun: { input: string | null; before: string | null } | null,
+	): void {
+		const output = line.output ?? "";
+		const added: AppliedChange[] = appliedOnly(line.changes ?? []).map((c) => ({ ...c }));
+		if (rerun) {
+			const { input, before } = rerun;
+			const known = before !== null && input !== null && sha256(input) === line.input_sha256;
+			setPlaces(note.changes, note.changes.map((c) => {
+				if (!c.place) return c.place;
+				const inInput = known ? carry(before, input, c.place) : null;
+				const inOutput = inInput && throughChanges(inInput, added);
+				return inOutput && carry(output, written, inOutput);
+			}), written);
+		}
+		setPlaces(added, outputPlaces(added, output).map((p) => p && carry(output, written, p)), written);
+		note.changes = rerun ? [...note.changes, ...added] : added;
+	}
+
+	/**
+	 * Saves a snapshot of what prosefix read, unless the note has one, then writes `output` if the note still hashes
+	 * to `expectedSha`. Returns the text the note then holds, or null when it didn't write; the note is then marked.
+	 */
+	private async write(
+		run: Run, note: NoteState, output: string, expectedSha: string, stdinText: string | null,
+	): Promise<string | null> {
 		const { io, store } = this.deps;
-		const drop = (status: "conflict" | "error", reason: string): false => {
+		const drop = (status: "conflict" | "error", reason: string): null => {
 			Object.assign(note, { status, reason, questions: [], notes: [], dismissed: [], text: "" });
-			return false;
+			return null;
 		};
 		if (!note.hasSnapshot) {
 			const read = stdinText ?? (await io.read(note.path).catch(() => null));
@@ -339,8 +377,9 @@ export class RunController {
 		if (result === "conflict") return drop("conflict", CONFLICT);
 		if (result === "missing") return drop("error", MISSING);
 		// An editor turns "\r\n" into "\n", so what the note holds is the editor's text when it is open.
-		note.written = sha256(io.openEditorText(note.path) ?? output);
-		return true;
+		const written = io.openEditorText(note.path) ?? output;
+		note.written = sha256(written);
+		return written;
 	}
 
 	/** Takes the question off the note at once and sends it with the note's next batch. */
@@ -448,7 +487,7 @@ export class RunController {
 			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
 			unpend();
 			await this.checkEdited(note, line, stdinText);
-			await this.applyTo(run, note, line, stdinText, true);
+			await this.applyTo(run, note, line, stdinText, { input });
 			this.checkApplied(note, batch, line, placed, input);
 		} catch (e) {
 			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
@@ -605,12 +644,72 @@ export class RunController {
 			const batch = this.batches.get(k);
 			if (batch?.timer) window.clearTimeout(batch.timer);
 			this.batches.delete(k);
-			Object.assign(note, {
-				status: "unchanged", reason: RESTORED, text: "", written: null, editedSinceWrite: false, changes: [],
-				questions: [], notes: [], dismissed: [], pendingKeys: [],
-			});
-			delete note.details;
+			markRestored(note);
 			return "restored";
 		});
 	}
+
+	/**
+	 * Undoes one change in the note and leaves the others. The change is found by its place (places.ts): it is undone
+	 * only when the note holds its `after` text there, carried across any edits since the plugin last wrote the note.
+	 * Answers waiting for the note go first, since they were given on the text as it is.
+	 */
+	async undoChange(runId: string, notePath: string, change: AppliedChange): Promise<ChangeUndo> {
+		const { run, note } = this.find(runId, notePath);
+		if (!run || !note || this.unload.signal.aborted) return "nothing";
+		const k = batchKey(run.id, note.path);
+		this.send(k);
+		const result = await this.exclusive(k, () => this.revert(run, note, change));
+		if (result === "undone") await this.saveRun(run);
+		this.emit();
+		return result;
+	}
+
+	private async revert(run: Run, note: NoteState, change: AppliedChange): Promise<ChangeUndo> {
+		const { io, store } = this.deps;
+		const index = note.changes.indexOf(change);
+		if (index < 0 || note.written === null) return "nothing";
+		// An answer given meanwhile points into the text as it is, which the undo would move.
+		if (this.batches.has(batchKey(run.id, note.path)) || note.pendingKeys.length > 0) return "busy";
+		const current = io.openEditorText(note.path) ?? (await io.read(note.path).catch(() => null));
+		if (current === null) return "missing";
+		const before = await store.readWritten(run.id, note.path);
+		const undone = before === null ? null : undoOne(before, current, note.changes, index);
+		if (before === null || undone === null) return "moved";
+		const result = await io.write(note.path, sha256(current), undone.text);
+		if (result !== "written") return result;
+		const written = io.openEditorText(note.path) ?? undone.text;
+		note.changes.splice(index, 1);
+		setPlaces(note.changes, undone.places.map((p) => p && carry(undone.text, written, p)), written);
+		// Open questions move with the text. One whose words the undo or an edit since touched is dropped.
+		if (note.text !== "") {
+			const text = note.text;
+			note.questions = note.questions.flatMap((q) => {
+				if (q.start === undefined || q.end === undefined) return [q];
+				const here = carry(text, current, { start: q.start, end: q.end });
+				const moved = here && shiftPast(here, undone.at, change.before.length);
+				return moved ? [{ ...q, ...moved }] : [];
+			});
+			note.text = undone.text;
+		}
+		// The note held edits of the user's, which Undo this note must not write over unasked.
+		if (editorLineEnds(current) !== editorLineEnds(before)) note.editedSinceWrite = true;
+		note.written = sha256(written);
+		await this.persist(run.id, () => store.saveWritten(run.id, note.path, written));
+		// With every change undone and nothing else in it, the note is as it was before the run.
+		if (note.changes.length === 0 && note.questions.length === 0 && !note.editedSinceWrite) {
+			const snapshot = await store.readSnapshot(run.id, note.path);
+			if (snapshot !== null && editorLineEnds(snapshot) === editorLineEnds(written)) markRestored(note);
+		}
+		return "undone";
+	}
+}
+
+/** The note's state once its text is as it was before the run. */
+function markRestored(note: NoteState): void {
+	Object.assign(note, {
+		status: "unchanged", reason: RESTORED, text: "", written: null, editedSinceWrite: false, changes: [],
+		questions: [], notes: [], dismissed: [], pendingKeys: [],
+	});
+	delete note.details;
 }
