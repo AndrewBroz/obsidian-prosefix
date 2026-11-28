@@ -60,14 +60,14 @@ describe("mergeSettings", () => {
 
 	it("keeps valid saved values", () => {
 		const saved: Settings = {
-			english: "us", style: "ap", model: "cached", showRunDialog: false, skip: ["typos"], jobs: 4, timeout: 30,
+			english: "us", style: "ap", model: "cached", showRunDialog: false, showMarks: false, skip: ["typos"], jobs: 4, timeout: 30,
 			modelSkipped: true,
 		};
 		expect(mergeSettings(saved)).toEqual(saved);
 	});
 
 	it("falls back to the default for a value of the wrong kind", () => {
-		const merged = mergeSettings({ english: "fr", skip: "typos", jobs: "4", showRunDialog: 1, timeout: -2, modelSkipped: "yes" });
+		const merged = mergeSettings({ english: "fr", skip: "typos", jobs: "4", showRunDialog: 1, showMarks: "no", timeout: -2, modelSkipped: "yes" });
 		expect(merged).toEqual(DEFAULT_SETTINGS);
 	});
 

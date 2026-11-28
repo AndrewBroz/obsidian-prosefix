@@ -5,9 +5,9 @@ import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
-import { appliedCount, lazyTarget, modelFailure, openQuestions, type NoteState, type Run } from "../runs/model";
+import { appliedCount, lazyTarget, modelFailure, openQuestions, type AppliedChange, type NoteState, type Run } from "../runs/model";
 import { MAX_KEYED, NO_ANSWER_REASONS, renderCard } from "./card";
-import { appliedSummary, count, noteLabel, scopeLabel, UNDONE } from "./labels";
+import { appliedSummary, changeText, count, noteLabel, scopeLabel, UNDONE } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -283,6 +283,7 @@ export class ProsefixView extends ItemView {
 				this.plugin.openModal(new ReviewAllModal(
 					this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path)),
 					(path, change) => this.plugin.controller.undoChange(run.id, path, change),
+					(path, change) => this.showChange(run, path, change),
 				));
 			});
 		}
@@ -478,11 +479,40 @@ export class ProsefixView extends ItemView {
 	 * Shows the note, in the tab that already has it if there is one. With a span, it marks the span when the editor
 	 * still holds its text there. The panel keeps the keyboard.
 	 */
-	private async openNote(path: string, span?: { start: number; end: number; text: string }): Promise<void> {
+	/**
+	 * Opens the note in editing view and marks the change there, with the words around a punctuation or one-letter
+	 * change, so a lone mark or a deletion can be seen.
+	 */
+	private async showChange(run: Run, path: string, change: AppliedChange): Promise<void> {
+		const view = await this.openNote(path);
+		if (!(view instanceof MarkdownView)) return;
+		if (view.getMode() !== "source") {
+			const state = view.leaf.getViewState();
+			await view.leaf.setViewState({ ...state, state: { ...state.state, mode: "source" } });
+		}
+		const doc = editorView(view).state.doc;
+		const found = (await this.plugin.controller.changesIn(run.id, path, doc.toString())).find((c) => c.change === change);
+		if (!found) {
+			new Notice("This part of the note has changed since the run, so the change can't be shown.");
+			return;
+		}
+		let { start, end } = found.span;
+		const lead = change.lead ?? "";
+		const wide = changeText(change).after;
+		if (doc.sliceString(start - lead.length, start - lead.length + wide.length) === wide) {
+			start -= lead.length;
+			end = start + wide.length;
+		}
+		highlightRange(view, start, end);
+		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+	}
+
+	/** Opens the note, or shows it where it is open. Returns its view, or null when the note is gone. */
+	private async openNote(path: string, span?: { start: number; end: number; text: string }): Promise<MarkdownView | null> {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) {
 			new Notice("That note was moved or deleted.");
-			return;
+			return null;
 		}
 		const { workspace } = this.app;
 		let leaf = workspace.getLeavesOfType("markdown").find((l) => l.getViewState().state?.file === path);
@@ -501,6 +531,7 @@ export class ProsefixView extends ItemView {
 			}
 		}
 		this.contentEl.focus({ preventScroll: true });
+		return view instanceof MarkdownView ? view : null;
 	}
 
 	/**

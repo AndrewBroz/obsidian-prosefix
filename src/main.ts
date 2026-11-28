@@ -18,6 +18,8 @@ import { ProsefixSettingTab } from "./settings-tab";
 import { versionProblem } from "./setup-steps";
 import { count } from "./ui/labels";
 import { highlightField } from "./ui/highlight";
+import { MarkSync } from "./ui/mark-sync";
+import { changeMarks } from "./ui/marks";
 import { FolderSuggestModal } from "./ui/modals";
 import { LAZY_LABEL, ProsefixView, VIEW_TYPE } from "./ui/panel";
 import { RunDialog } from "./ui/run-dialog";
@@ -30,6 +32,8 @@ export default class ProsefixPlugin extends Plugin {
 	/** Only macOS is supported for now. */
 	supported = Platform.isMacOS;
 	controller!: RunController;
+	/** The change marks in open notes. */
+	marks!: MarkSync;
 	private versions = new VersionCache(async (path) => (await stat(path)).mtimeMs);
 	/** True from a run request until its options are chosen or it is cancelled. */
 	private choosing = false;
@@ -52,6 +56,11 @@ export default class ProsefixPlugin extends Plugin {
 		// The panel says so itself on other platforms, so it is registered everywhere.
 		this.registerView(VIEW_TYPE, (leaf) => new ProsefixView(leaf, this));
 		this.registerEditorExtension(highlightField);
+		this.marks = new MarkSync(this, this.controller, () => this.settings.showMarks);
+		this.registerEditorExtension(changeMarks(this.marks));
+		this.register(this.controller.on("change", () => this.marks.refresh()));
+		this.registerEvent(this.app.workspace.on("file-open", () => this.marks.refresh()));
+		this.registerEvent(this.app.workspace.on("layout-change", () => this.marks.refresh()));
 		this.addEntryPoints();
 		if (!this.supported) {
 			new Notice(MACOS_ONLY);
@@ -89,6 +98,8 @@ export default class ProsefixPlugin extends Plugin {
 	}
 
 	saveSettings(): Promise<void> {
+		// Turning the marks off or on shows at once.
+		this.marks.refresh();
 		return this.saveData(this.settings);
 	}
 

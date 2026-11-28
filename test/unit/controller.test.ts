@@ -961,3 +961,23 @@ describe("undoing one change", () => {
 		expect(run.notes).toHaveLength(1);
 	});
 });
+
+describe("finding changes in the note", () => {
+	it("finds each change in the note's text, and not one the user edited", async () => {
+		const { io, ctl } = setup();
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		const text = `A new first line.\n${io.notes.get(ESSAY) ?? ""}`.replace("receive", "get");
+		const found = await ctl.changesIn(run.id, ESSAY, text);
+		expect(found.map(({ change, span }) => `${change.after}=${text.slice(span.start, span.end)}`)).toEqual(["colour=colour"]);
+	});
+
+	it("hides marks and keeps the changes", async () => {
+		const { ctl } = setup();
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		const [first] = note(run, ESSAY).changes;
+		if (!first) throw new Error("no change");
+		ctl.hideMarks(run.id, ESSAY, [first]);
+		expect(note(run, ESSAY).changes.map((c) => c.hidden ?? false)).toEqual([true, false]);
+		expect(appliedCount(run)).toBe(2);
+	});
+});

@@ -19,6 +19,8 @@ export interface AppliedChange extends Change {
 	/** For a change that says little alone (places.ts), the text just before and after it, so its row reads among its words. */
 	lead?: string;
 	trail?: string;
+	/** True once the user hid the change's mark in the note. */
+	hidden?: boolean;
 }
 
 export type NoteStatus = "changed" | "unchanged" | "skipped" | "error" | "conflict";

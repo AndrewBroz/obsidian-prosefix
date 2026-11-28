@@ -1,6 +1,6 @@
 // The names the panel, Review all and the run dialog give notes and runs, and counts in words.
-import { RESTORED } from "../runs/controller";
-import { appliedCount, openQuestions, type Run } from "../runs/model";
+import { RESTORED, type ChangeUndo } from "../runs/controller";
+import { appliedCount, openQuestions, type AppliedChange, type Run } from "../runs/model";
 
 /** The file name of a vault path. */
 export function fileName(path: string): string {
@@ -44,3 +44,21 @@ export function appliedSummary(run: Run): string {
 	const checked = run.notes.some((n) => n.status === "changed" || n.status === "unchanged");
 	return !failed && checked ? "No changes needed" : "";
 }
+
+/**
+ * The text a change's row or mark shows for each side. A punctuation or one-letter change has the words around it,
+ * which are the same on both sides.
+ */
+export function changeText(change: AppliedChange): { before: string; after: string } {
+	const lead = change.lead ?? "";
+	const trail = change.trail ?? "";
+	return { before: `${lead}${change.before}${trail}`, after: `${lead}${change.after}${trail}` };
+}
+
+/** Why a change wasn't undone, by what undoing it did. A change that was undone leaves the list. */
+export const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
+	moved: "This part of the note has changed since the run, so this change can't be undone on its own. Edit the note by hand instead.",
+	busy: "Your answers to this note are still being applied. Try again in a moment.",
+	conflict: "The note changed while this was being undone. Try again.",
+	missing: "The note was moved or deleted.",
+};

@@ -45,11 +45,18 @@ the sentence with the words in question marked. It also shows the language model
 
 - Click an option to choose it, **Keep** to leave the words as they are, or **Edit…** to write your own words.
 - Click a card to open the note with the words highlighted.
-- **Review all** lists every change the run applied.
+- **Review all** lists every change the run applied. Click a change to open the note with it highlighted.
 - **Accept without reviewing (may contain errors)** takes the language model's suggestion for every open
   question. Questions without a suggestion stay open. It is also a command.
 
 prosefix remembers your answers. A later run doesn't ask the same question again.
+
+### Changes in the note
+
+In live preview and source mode, the changes from a note's latest run are marked in the note. A thin bar marks
+where text was deleted. Point at a mark to see what the text was and why it changed. From there you can undo
+the change, hide its mark, or hide every mark in the note. A mark goes away when you edit its words. Reading view
+shows no marks. To turn them off, use **Mark changes in notes** in Settings.
 
 ### Keys
 
@@ -80,7 +87,7 @@ the words right around it, the plugin leaves it and says so. The plugin keeps wh
 ## Settings
 
 - **Defaults:** which English to use (match the note, US or UK), the style guide, whether to use the language
-  model, and whether to ask before each run.
+  model, whether to ask before each run, and whether to mark changes in notes.
 - **Language model:** the model prosefix uses now, and **Change model** to choose another one.
 - **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.
 - **Advanced:** checks to skip, how many notes to work on at once, how long to wait for the language model, where

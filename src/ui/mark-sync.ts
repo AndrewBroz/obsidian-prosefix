@@ -1,0 +1,63 @@
+// Keeps the change marks (marks.ts) of every open note in step with the runs: after each change to the runs, when a
+// note opens, and when the setting changes. A note's marks are its newest run's changes, found in the editor's text.
+import { MarkdownView, Notice, type Plugin } from "obsidian";
+import type { RunController } from "../runs/controller";
+import type { Run } from "../runs/model";
+import { editorView } from "./highlight";
+import { NOT_UNDONE } from "./labels";
+import { setMarks, type ChangeMark, type MarkActions } from "./marks";
+
+/** The newest run that holds the note. Its marks are the only ones shown, even when it has no changes left. */
+export function newestRunOf(runs: Run[], path: string): Run | undefined {
+	return runs.find((run) => run.notes.some((n) => n.path === path));
+}
+
+export class MarkSync implements MarkActions {
+	/** Each editor's latest refresh. A refresh that finishes after a newer one started is dropped. */
+	private latest = new WeakMap<object, number>();
+	private counter = 0;
+
+	constructor(private plugin: Plugin, private controller: RunController, private enabled: () => boolean) {}
+
+	/** Refreshes the marks of every open Markdown editor. */
+	refresh(): void {
+		for (const leaf of this.plugin.app.workspace.getLeavesOfType("markdown")) {
+			if (leaf.view instanceof MarkdownView) void this.refreshView(leaf.view);
+		}
+	}
+
+	private async refreshView(view: MarkdownView): Promise<void> {
+		const path = view.file?.path;
+		const cm = editorView(view);
+		const id = ++this.counter;
+		this.latest.set(cm, id);
+		let marks: ChangeMark[] = [];
+		const run = path === undefined || !this.enabled() ? undefined : newestRunOf(this.controller.runs, path);
+		if (run && path !== undefined) {
+			const text = cm.state.doc.toString();
+			const found = await this.controller.changesIn(run.id, path, text);
+			if (this.latest.get(cm) !== id) return;
+			// The user typed meanwhile, so the places are for older text: find them again.
+			if (cm.state.doc.toString() !== text) return this.refreshView(view);
+			marks = found.filter(({ change }) => !change.hidden)
+				.map(({ change, span }) => ({ from: span.start, to: span.end, runId: run.id, path, change }));
+		}
+		if (this.latest.get(cm) === id) cm.dispatch({ effects: setMarks.of(marks) });
+	}
+
+	undo(mark: ChangeMark): void {
+		void this.controller.undoChange(mark.runId, mark.path, mark.change).then((result) => {
+			const message = NOT_UNDONE[result];
+			if (message) new Notice(message);
+		});
+	}
+
+	hide(mark: ChangeMark): void {
+		this.controller.hideMarks(mark.runId, mark.path, [mark.change]);
+	}
+
+	hideAll(mark: ChangeMark): void {
+		const note = this.controller.runs.find((r) => r.id === mark.runId)?.notes.find((n) => n.path === mark.path);
+		this.controller.hideMarks(mark.runId, mark.path, note?.changes ?? []);
+	}
+}

@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, reloadPlugin, runCommand, settle, useFakeProsefix,
+	ACTIVE_LEAF, byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, reloadPlugin, runCommand, settle, useFakeProsefix,
 } from "../helpers";
 
 // Runs on the fixture folder Drafts/ against the fake prosefix, and answers its questions in the panel. Each test
@@ -515,6 +515,84 @@ describe("Runs", function() {
 			);
 			expect(await noteText("Undo/late.md")).toBe(edited);
 			expect(await rows()).toHaveLength(7);
+		});
+	});
+
+	describe("marks in the note", function() {
+		const MARKS = `${ACTIVE_LEAF} .prosefix-change-mark`;
+
+		/** Fixes Undo/late.md and opens it in live preview. */
+		async function fixAndOpenLate() {
+			await browser.executeObsidian(async ({ app }, id) => {
+				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Undo/late.md", isFolder: false });
+			}, PLUGIN_ID);
+			await openNote("Undo/late.md");
+		}
+
+		/** Turns the "Mark changes in notes" setting on or off, as its toggle does. */
+		async function showMarks(on: boolean) {
+			await browser.executeObsidian(async ({ app }, id, on) => {
+				const plugin = (app as unknown as Host).plugins.plugins[id] as unknown as
+					{ settings: { showMarks: boolean }; saveSettings(): Promise<void> } | undefined;
+				if (!plugin) throw new Error("no plugin");
+				plugin.settings.showMarks = on;
+				await plugin.saveSettings();
+			}, PLUGIN_ID, on);
+		}
+
+		async function marked(): Promise<string[]> {
+			return browser.$$(MARKS).map((m) => m.getText());
+		}
+
+		it("marks each change, and undoes one from its mark", async function() {
+			await fixAndOpenLate();
+			await browser.waitUntil(async () => (await marked()).length === 6, { timeoutMsg: "the changes weren't marked" });
+			expect(await marked()).toEqual(["’", "–", "I", "’", "I’m", "awake"]);
+			// The comma's deletion has no text, so a bar marks where it was.
+			await expect(browser.$(`${ACTIVE_LEAF} .prosefix-change-mark-deleted`)).toExist();
+
+			await (await byText(MARKS, "awake")).moveTo();
+			const tooltip = browser.$(".prosefix-mark-tooltip");
+			await expect(tooltip).toHaveText(expect.stringContaining("'Awke' is a typo for 'awake'."));
+			await tooltip.$("button=Undo").click();
+			const expected = LATE.output.replace("awake", "awke");
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === expected, {
+				timeoutMsg: "the change was not undone",
+			});
+			await browser.waitUntil(async () => (await marked()).length === 5, { timeoutMsg: "the mark stayed" });
+		});
+
+		it("drops a mark when its text is edited, and shows none with the setting off", async function() {
+			await fixAndOpenLate();
+			await browser.waitUntil(async () => (await marked()).length === 6, { timeoutMsg: "the changes weren't marked" });
+			await browser.executeObsidian(({ app, obsidian }) => {
+				const editor = app.workspace.getActiveViewOfType(obsidian.MarkdownView)?.editor;
+				if (!editor) throw new Error("no editor");
+				const at = editor.getValue().indexOf("awake") + 2;
+				editor.replaceRange("o", editor.offsetToPos(at), editor.offsetToPos(at + 1));
+			});
+			await browser.waitUntil(async () => !(await marked()).includes("awake"), { timeoutMsg: "the mark stayed" });
+			expect(await marked()).toHaveLength(5);
+
+			await showMarks(false);
+			try {
+				await browser.waitUntil(async () => (await marked()).length === 0, { timeoutMsg: "the marks stayed" });
+			} finally {
+				await showMarks(true);
+			}
+		});
+
+		it("clicking a change in Review all shows it in the note", async function() {
+			await browser.executeObsidian(async ({ app }, id) => {
+				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Undo/late.md", isFolder: false });
+			}, PLUGIN_ID);
+			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
+			await (await byText(".prosefix-review-modal .prosefix-change-show", "late and")).click();
+			await browser.$(".modal.prosefix-review-modal").waitForExist({ reverse: true });
+			// The deletion's bar splits the highlight in two. getText() would trim the space before "and".
+			await browser.waitUntil(async () =>
+				(await browser.$$(`${ACTIVE_LEAF} .prosefix-highlight`).map((h) => h.getProperty("textContent"))).join("") === "late and",
+			{ timeoutMsg: "the change wasn't highlighted" });
 		});
 	});
 

@@ -8,6 +8,8 @@ export interface Settings {
 	style: StyleGuide;
 	model: ModelUse;
 	showRunDialog: boolean;
+	/** Mark the changes of each note's newest run in its editor (marks.ts). */
+	showMarks: boolean;
 	skip: string[];
 	jobs: number | null;
 	timeout: number | null;
@@ -16,7 +18,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-	english: "detect", style: "", model: "auto", showRunDialog: true, skip: [], jobs: null, timeout: null,
+	english: "detect", style: "", model: "auto", showRunDialog: true, showMarks: true, skip: [], jobs: null, timeout: null,
 	modelSkipped: false,
 };
 
@@ -83,6 +85,7 @@ export function mergeSettings(saved: unknown): Settings {
 		style: STYLES.includes(s.style as string) ? (s.style as StyleGuide) : d.style,
 		model: MODELS.includes(s.model as string) ? (s.model as ModelUse) : d.model,
 		showRunDialog: typeof s.showRunDialog === "boolean" ? s.showRunDialog : d.showRunDialog,
+		showMarks: typeof s.showMarks === "boolean" ? s.showMarks : d.showMarks,
 		skip: Array.isArray(s.skip) && s.skip.every((x) => typeof x === "string") ? [...s.skip] : [],
 		jobs: positive(s.jobs) ? s.jobs : d.jobs,
 		timeout: positive(s.timeout) ? s.timeout : d.timeout,
