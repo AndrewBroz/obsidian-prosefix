@@ -46,7 +46,7 @@ the sentence with the words in question marked. It also shows the language model
 - Click an option to choose it, **Keep** to leave the words as they are, or **Edit…** to write your own words.
 - Click a card to open the note with the words highlighted.
 - **Review all** lists every change the run applied. Click a change to open the note with it highlighted.
-- **Accept without reviewing (may contain errors)** takes the language model's suggestion for every open
+- **Accept all without reviewing (may contain errors)** takes the language model's suggestion for every open
   question. Questions without a suggestion stay open. It is also a command.
 
 prosefix remembers your answers. A later run doesn't ask the same question again.

@@ -18,7 +18,7 @@ import { editorLineEnds, editorOffset } from "../text";
 
 export const VIEW_TYPE = "prosefix-panel";
 
-export const LAZY_LABEL = "Accept without reviewing (may contain errors)";
+export const LAZY_LABEL = "Accept all without reviewing (may contain errors)";
 
 /**
  * Run failures that mean setup is no longer complete, so the panel shows the guided setup again. A run checks

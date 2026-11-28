@@ -98,7 +98,7 @@ export function openQuestions(run: Run): Array<{ note: NoteState; item: ReviewIt
 	return run.notes.flatMap((note) => note.questions.map((item) => ({ note, item })));
 }
 
-/** The run "Accept without reviewing" acts on: the newest with an open question that has a suggestion. */
+/** The run "Accept all without reviewing" acts on: the newest with an open question that has a suggestion. */
 export function lazyTarget(runs: Run[]): Run | undefined {
 	return runs.find((run) => openQuestions(run).some(({ item }) => item.suggestion != null));
 }

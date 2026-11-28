@@ -98,7 +98,7 @@ export class RunController {
 	private dirty = new Map<string, { run: Run; timer: number }>();
 	/**
 	 * The last re-run's prosefix work. Re-runs call prosefix one at a time. prosefix's cache locks and merges, so
-	 * this isn't needed for correctness. It keeps "Accept without reviewing" on a big folder from starting
+	 * this isn't needed for correctness. It keeps "Accept all without reviewing" on a big folder from starting
 	 * prosefix for every note at once.
 	 */
 	private cacheWork: Promise<unknown> = Promise.resolve();
