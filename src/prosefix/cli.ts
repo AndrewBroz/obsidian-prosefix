@@ -2,7 +2,7 @@
 // The API key goes to prosefix on stdin only, never in argv.
 import { spawn } from "node:child_process";
 import type {
-	DecideResult, Decision, DoctorReport, EndpointCheck, FileLine, SetupResult, SummaryLine,
+	DecideResult, Decision, DoctorReport, EndpointCheck, FileLine, SettingsReport, SetupResult, SummaryLine,
 } from "./contract";
 import { parseVersion } from "./locate";
 
@@ -225,6 +225,11 @@ export class Prosefix {
 
 	decide(decisions: Decision[], opts: { timeoutMs?: number } = {}): Promise<DecideResult> {
 		return this.json<DecideResult>(["--decide"], JSON.stringify({ decisions }), [0], opts.timeoutMs);
+	}
+
+	/** Each note's settings for a run with these arguments (settingsArgs), without running. */
+	settings(args: string[]): Promise<SettingsReport> {
+		return this.json<SettingsReport>(args, undefined, [0]);
 	}
 
 	doctor(): Promise<DoctorReport> {

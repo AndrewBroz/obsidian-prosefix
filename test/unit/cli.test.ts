@@ -47,7 +47,7 @@ async function rejection(p: Promise<unknown>): Promise<ProsefixError> {
 
 describe("Prosefix", () => {
 	it("reads the version", async () => {
-		expect(await fake().pf.version()).toBe("0.4.0");
+		expect(await fake().pf.version()).toBe("0.5.0");
 	});
 
 	it("streams file lines and resolves the summary", async () => {

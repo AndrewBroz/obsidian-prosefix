@@ -370,6 +370,44 @@ describe("Runs", function() {
 		expect(await browser.execute(() => (window as unknown as { e2eFixEnded?: boolean }).e2eFixEnded)).toBe(true);
 	});
 
+	it("names the guide Automatic means, for the notes and the English variety", async function() {
+		// The style guide list's "Automatic" entry, read in one step.
+		const automatic = () => browser.execute(() =>
+			document.querySelector<HTMLOptionElement>('.modal-container select option[value=""]')?.text ?? null);
+		const says = (label: string) =>
+			browser.waitUntil(async () => (await automatic()) === label, { timeoutMsg: `Automatic didn't say ${label}` });
+		const ask = async (path: string, isFolder: boolean) => {
+			await browser.executeObsidian(({ app }, id, path, isFolder) => {
+				const plugin = (app as unknown as Host).plugins.plugins[id];
+				if (!plugin) return;
+				plugin.settings.showRunDialog = true;
+				void plugin.fix({ path, isFolder });
+			}, PLUGIN_ID, path, isFolder);
+			await browser.$(".modal-container .modal-title").waitForExist();
+		};
+		const cancel = async () => {
+			await browser.keys("Escape");
+			await browser.$(".modal-container").waitForExist({ reverse: true });
+		};
+		try {
+			// Guides/uk.md says "lang: en-GB"; Guides/us.md says "lang: en-US".
+			await ask("Guides/uk.md", false);
+			await says("Automatic (Oxford)");
+			// The first list is the English variety.
+			await browser.$(".modal-container select", { strict: false }).selectByAttribute("value", "us");
+			await says("Automatic (Chicago)");
+			await cancel();
+			await ask("Guides", true);
+			await says("Automatic (Chicago or Oxford, by note)");
+			await cancel();
+		} finally {
+			await browser.executeObsidian(({ app }, id) => {
+				const plugin = (app as unknown as Host).plugins.plugins[id];
+				if (plugin) plugin.settings.showRunDialog = false;
+			}, PLUGIN_ID);
+		}
+	});
+
 	it("opens one run dialog for two quick requests", async function() {
 		await browser.executeObsidian(({ app }, id) => {
 			const plugin = (app as unknown as Host).plugins.plugins[id];

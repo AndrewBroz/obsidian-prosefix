@@ -1,9 +1,9 @@
 // Runs prosefix on notes and applies what it returns. It writes each note after a hash check, keeps snapshots for
 // undo, sends answers to `--decide` in batches and re-runs the note from the cache. The panel reads `runs` and
 // listens for "change".
-import { runArgs, type RunOptions } from "../prosefix/args";
+import { runArgs, settingsArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
-import { isQuestion, KEEP, type Choice, type FileLine, type Forget, type ReviewItem } from "../prosefix/contract";
+import { isQuestion, KEEP, type Choice, type FileLine, type Forget, type ReviewItem, type SettingsReport } from "../prosefix/contract";
 import { answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, sha256 } from "../text";
 import { findFlag, moveFlag, placeFlag } from "./flags";
 import { openQuestions, type AppliedChange, type Flag, type NoteState, type Run, type Span } from "./model";
@@ -437,6 +437,12 @@ export class RunController {
 			const span = findFlag(editor, flag);
 			return span ? [{ flag, index, span }] : [];
 		});
+	}
+
+	/** The settings a run with these options would use on the note or folder, from prosefix, without running. */
+	async settingsFor(path: string, options: RunOptions): Promise<SettingsReport> {
+		const prosefix = await this.deps.prosefix();
+		return prosefix.settings(settingsArgs(options, [this.deps.io.fullPath(path)]));
 	}
 
 	/** Hides the marks of these changes and flags in the note, or with `hidden` false, shows them again. They stay listed. */
