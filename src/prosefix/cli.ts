@@ -90,9 +90,9 @@ export class Prosefix {
 				finish();
 			};
 			const fail = (e: ProsefixError): void => {
-				// A child that never started has no pid, and nothing to kill.
-				const running = child.pid !== undefined && child.exitCode === null && child.signalCode === null;
-				if (!settled && running) {
+				// A child that failed to start already has its exitCode set to the negative errno (-2 for ENOENT) when
+				// "error" arrives, in Node and in Obsidian's Electron alike, so no kill timer is armed for it.
+				if (!settled && child.exitCode === null && child.signalCode === null) {
 					child.kill("SIGTERM");
 					// A process that ignores SIGTERM for 2 s is killed outright.
 					killTimer ??= window.setTimeout(() => child.kill("SIGKILL"), 2000);
