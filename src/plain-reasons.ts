@@ -1,7 +1,7 @@
 // Plain words for why prosefix skipped a note or couldn't check it. prosefix's own reason goes behind
 // "Show details". Kept free of obsidian imports so vitest can load it.
 import { PLAIN_MESSAGES } from "./prosefix/cli";
-import { APPLY_FAILED, CONFLICT, MISSING, QUESTIONS_CHANGED, RESTORED } from "./runs/controller";
+import { ANSWER_NOT_APPLIED, APPLY_FAILED, CONFLICT, MISSING, QUESTIONS_CHANGED, RESTORED } from "./runs/controller";
 
 export interface PlainReason {
 	message: string;
@@ -11,7 +11,7 @@ export interface PlainReason {
 
 /** Reasons the plugin sets itself. They are shown as they are. */
 const OWN = new Set<string>([
-	CONFLICT, MISSING, RESTORED, APPLY_FAILED, QUESTIONS_CHANGED, ...Object.values(PLAIN_MESSAGES),
+	CONFLICT, MISSING, RESTORED, APPLY_FAILED, QUESTIONS_CHANGED, ANSWER_NOT_APPLIED, ...Object.values(PLAIN_MESSAGES),
 ]);
 
 /** prosefix's reasons, matched by their start or wording, with what they mean and the one thing to do. */
@@ -28,6 +28,7 @@ const KNOWN: Array<{ match: RegExp; message: string }> = [
 		message: "This note's front matter (the block at the top between --- lines) couldn't be read. Fix or remove it, then run again.",
 	},
 	{ match: /^not UTF-8 text/, message: "This note isn't saved as UTF-8 text, so prosefix can't read it. Save it as UTF-8, then run again." },
+	{ match: /^no such file/, message: "This note isn't there any more. Run prosefix again on the folder." },
 	{ match: /^cannot read/, message: "prosefix couldn't open this note. Check that it is still there, then run again." },
 ];
 

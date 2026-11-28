@@ -1,5 +1,5 @@
 import { browser, expect } from "@wdio/globals";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, before, beforeEach, describe, it } from "mocha";
@@ -311,8 +311,9 @@ describe("Runs", function() {
 
 	it("leaves an open note alone when it is typed in during the run", async function() {
 		const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
-		// The fake waits 3 s before its file line: time to type after prosefix has the note's text.
-		await useFakeProsefix(state, { FAKE_PROSEFIX_DELAY_MS: "3000" });
+		// The fake holds its file line until `go` exists, so the typing lands after prosefix has read the note.
+		const go = path.join(state, "go");
+		await useFakeProsefix(state, { FAKE_PROSEFIX_WAIT_FOR: go });
 		await openNote("Drafts/essay.md", "source");
 		const before = await newestId();
 		await runCommand("fix-current-note");
@@ -321,6 +322,7 @@ describe("Runs", function() {
 		});
 		const edited = `Edited. ${ESSAY.original}`;
 		await setEssayEditor(edited);
+		writeFileSync(go, "");
 		await nextRunEnds(before);
 
 		expect(await noteText("Drafts/essay.md")).toBe(edited);

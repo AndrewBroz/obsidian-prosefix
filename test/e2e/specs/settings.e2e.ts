@@ -17,13 +17,14 @@ describe("Settings", function() {
 	});
 
 	it("shows the language model and status sections", async function() {
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")));
 		const text = await browser.executeObsidian(async ({ app }, id) => {
 			const setting = (app as unknown as {
 				setting: { open(): void; openTabById(id: string): void; activeTab: { containerEl: HTMLElement } | null };
 			}).setting;
 			setting.open();
 			setting.openTabById(id);
-			// The status check runs prosefix, or finds it missing; either way the rows fill.
+			// The status check runs the fake prosefix, which answers at once.
 			await new Promise((resolve) => window.setTimeout(resolve, 3000));
 			return setting.activeTab?.containerEl.innerText ?? "";
 		}, PLUGIN_ID);

@@ -59,3 +59,14 @@ export function openQuestions(run: Run): Array<{ note: NoteState; item: ReviewIt
 export function lazyTarget(runs: Run[]): Run | undefined {
 	return runs.find((run) => openQuestions(run).some(({ item }) => item.suggestion != null));
 }
+
+/**
+ * prosefix reports a model that didn't answer only inside each question's message: "'monday': model error: …".
+ * The pattern is that wording.
+ */
+export const MODEL_ERROR = /: model error\b/;
+
+/** The first open question's message that says the language model didn't answer, or null. */
+export function modelFailure(run: Run): string | null {
+	return openQuestions(run).find(({ item }) => MODEL_ERROR.test(item.message))?.item.message ?? null;
+}

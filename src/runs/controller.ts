@@ -3,7 +3,7 @@
 // listens for "change".
 import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
-import { isQuestion, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
+import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
 import { sha256 } from "../text";
 import { openQuestions, type NoteState, type Run } from "./model";
 import type { NoteIO } from "./notes-io";
@@ -30,6 +30,7 @@ export const MISSING = "The note was moved or deleted during the run.";
 export const RESTORED = "Restored.";
 export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
 export const QUESTIONS_CHANGED = "Some questions changed. Run again to see them.";
+export const ANSWER_NOT_APPLIED = "prosefix didn't make the change you chose. Show details lists it; edit the note by hand.";
 
 function plainError(e: unknown): NonNullable<Run["error"]> {
 	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details, kind: e.kind };
@@ -410,6 +411,7 @@ export class RunController {
 				note.editedSinceWrite = true;
 			}
 			await this.applyTo(run, note, line, stdinText, true);
+			this.checkApplied(note, batch, line);
 		} catch (e) {
 			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
 			// were answered may have moved their words; such a question is dropped, as its next answer would send the
@@ -430,6 +432,24 @@ export class RunController {
 			else this.saveSoon(run);
 			this.emit();
 		}
+	}
+
+	/**
+	 * An answer that differs from its word must change the note, and prosefix marks such a change `decided_by:
+	 * "user"`. A re-run with no such change dropped the answers without applying them, so the note says so rather
+	 * than look settled.
+	 */
+	private checkApplied(note: NoteState, batch: Batch, line: FileLine): void {
+		if (note.status === "conflict" || note.status === "error") return;
+		const wanted = batch.items.filter(({ answer, word }) => {
+			const choice = typeof answer.choice === "string" ? answer.choice : answer.choice.text;
+			return choice !== KEEP && choice !== word;
+		});
+		if (wanted.length === 0 || (line.changes ?? []).some((c) => c.decided_by === "user")) return;
+		note.status = "error";
+		note.reason = ANSWER_NOT_APPLIED;
+		note.details = wanted.map(({ answer, word }) =>
+			`${word} \u2192 ${typeof answer.choice === "string" ? answer.choice : answer.choice.text}`).join("\n");
 	}
 
 	/** Sends every open question that has a suggestion. Questions without one stay open. */

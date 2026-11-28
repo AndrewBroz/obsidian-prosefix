@@ -4,9 +4,9 @@ import { ItemView, MarkdownView, Notice, type WorkspaceLeaf } from "obsidian";
 import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
-import type { Choice, ReviewItem } from "../prosefix/contract";
-import { appliedCount, lazyTarget, openQuestions, type NoteState, type Run } from "../runs/model";
-import { KEEP, MAX_KEYED, renderCard } from "./card";
+import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
+import { appliedCount, lazyTarget, modelFailure, openQuestions, type NoteState, type Run } from "../runs/model";
+import { MAX_KEYED, renderCard } from "./card";
 import { count, noteLabel, scopeLabel } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
@@ -261,6 +261,14 @@ export class ProsefixView extends ItemView {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Undo run" })
 				.addEventListener("click", () => void this.undoRun(run));
 		}
+		const failure = modelFailure(run);
+		if (failure) {
+			const box = el.createDiv({ cls: "prosefix-faint" });
+			box.createDiv({
+				text: "The language model didn't answer, so there are no suggestions. Settings shows whether it is working.",
+			});
+			renderDetails(box, failure);
+		}
 		if (isNewest && run.skipped.length > 0) {
 			const box = el.createDiv({ cls: "prosefix-faint" });
 			box.createDiv({ text: "Some fixes were skipped because a tool is missing. Settings shows what to install." });
@@ -337,7 +345,9 @@ export class ProsefixView extends ItemView {
 		} else {
 			button.disabled = true;
 			if (asked.state !== "running") {
-				const text = asked.hasModel
+				const text = modelFailure(asked)
+					? "No suggestions: the language model didn't answer."
+					: asked.hasModel
 					? "No suggestions: the language model left these questions to you."
 					: "No suggestions: this run didn't use a language model.";
 				const why = foot.createDiv({ cls: "prosefix-faint", text });

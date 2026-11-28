@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { RunOptions } from "../../src/prosefix/args";
 import { PLAIN_MESSAGES, Prosefix, ProsefixError } from "../../src/prosefix/cli";
 import type { Decision, ReviewItem } from "../../src/prosefix/contract";
-import { QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
+import { ANSWER_NOT_APPLIED, QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
 import { appliedCount, openQuestions } from "../../src/runs/model";
 import type { NoteIO } from "../../src/runs/notes-io";
@@ -215,6 +215,29 @@ describe("RunController", () => {
 			path: io.fullPath(ESSAY), key: licence.key, choice: "licence", word: "license", options: ["licence", "license"],
 		}]);
 		expect(calls(state).at(-1)?.argv).toEqual(expect.arrayContaining(["--llm", "cached"]));
+	});
+
+	// prosefix 0.3.0 drops answered LanguageTool questions without applying the answers.
+	it("says so when prosefix drops an answer without applying it", async () => {
+		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_DROP_ANSWERS: "1" } });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const before = io.notes.get(ESSAY);
+		const licence = question(run, ESSAY, "licence");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "licence" });
+		await ctl.flush();
+		expect(io.notes.get(ESSAY)).toBe(before);
+		expect(note(run, ESSAY)).toMatchObject({
+			status: "error", reason: ANSWER_NOT_APPLIED, details: "license \u2192 licence",
+		});
+	});
+
+	it("doesn't flag a Keep, which changes nothing", async () => {
+		const { ctl } = setup({ env: { FAKE_PROSEFIX_DROP_ANSWERS: "1" } });
+		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
+		const licence = question(run, ESSAY, "licence");
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "KEEP" });
+		await ctl.flush();
+		expect(note(run, ESSAY).status).not.toBe("error");
 	});
 
 	it("queues answers given during a re-run", async () => {

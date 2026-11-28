@@ -5,7 +5,7 @@ import { type App, Modal, Notice } from "obsidian";
 import type ProsefixPlugin from "../main";
 import { errorDetails, PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { OLLAMA_PICKS, ollamaInstalled, ollamaModels, pullModel } from "../prosefix/ollama";
-import { defaultModel, explainFailure, PROVIDERS, providerFor, sameUrl, type Provider } from "../prosefix/providers";
+import { defaultModel, explainFailure, newestFirst, PROVIDERS, providerFor, sameUrl, type Provider } from "../prosefix/providers";
 import { POLL_MS } from "../setup-steps";
 import { openApp } from "./commands";
 import { renderError } from "./errors";
@@ -218,7 +218,7 @@ export class ModelSetup {
 			renderError(out, explainFailure(p, check.error), check.error ?? undefined);
 			return false;
 		}
-		this.showPicker(out, p, url, check.models, () => keyInput?.value.trim() ?? "", check.latency_ms);
+		this.showPicker(out, p, url, newestFirst(check), () => keyInput?.value.trim() ?? "", check.latency_ms);
 		return true;
 	}
 

@@ -37,6 +37,11 @@ export const config: WebdriverIO.Config = {
 
 	capabilities: versions.map(([appVersion, installerVersion]) => ({
 		browserName: "obsidian",
+		// A window behind other windows stops drawing frames on macOS, and specs wait on frames (settle) and on what
+		// the panel draws. These keep the test window drawing and its timers running while it isn't in front.
+		"goog:chromeOptions": {
+			args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
+		},
 		"wdio:obsidianOptions": {
 			appVersion,
 			installerVersion,

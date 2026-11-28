@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A fake prosefix for tests. It follows the plugin contract (section 2) and serves canned results from notes/*.json.
 // Environment: FAKE_PROSEFIX_STATE (state dir), _DELAY_MS (before each file line), _DOCTOR (doctor fixture name),
-// _VERSION, and _OLLAMA (set when the local Ollama endpoint should answer).
+// _WAIT_FOR (a path: each file line waits until it exists), _VERSION, _OLLAMA (set when the local Ollama endpoint should answer), and _DROP_ANSWERS (set to drop answered
+// questions without applying the answers, as prosefix 0.3.0 does for LanguageTool questions).
 // In the state dir, started.log gets each call's argv when it starts, and calls.log its argv and stdin when it exits.
 import { createHash } from "node:crypto";
 import {
@@ -15,6 +16,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.3.0";
 const STATE = process.env.FAKE_PROSEFIX_STATE || join(tmpdir(), "fake-prosefix");
 const DELAY_MS = Number(process.env.FAKE_PROSEFIX_DELAY_MS || 0);
+const DROP_ANSWERS = Boolean(process.env.FAKE_PROSEFIX_DROP_ANSWERS);
+const WAIT_FOR = process.env.FAKE_PROSEFIX_WAIT_FOR || "";
 const CACHE = join(STATE, "cache.json");
 const ENDPOINT = { url: "http://localhost:11434/v1", model: "small-1", source: "fake" };
 const SETTINGS = { target: "uk", style: "oxford", only: [], skip: [], target_source: "detected", detected: { uk: 2, us: 0 } };
@@ -92,6 +95,7 @@ function settle(note, path, llm) {
 			review.push(q);
 			continue;
 		}
+		if (DROP_ANSWERS) continue;
 		const start = item.start + shift;
 		const end = item.end + shift;
 		const replacement = choice === "KEEP" ? text.slice(start, end) : typeof choice === "string" ? choice : choice.text;
@@ -161,6 +165,8 @@ async function runFiles({ flags, paths }) {
 	}
 	for (const f of files) {
 		if (DELAY_MS) await new Promise((r) => setTimeout(r, DELAY_MS));
+		// Polled every 50 ms; a test creates the file once it has done what must happen while prosefix runs.
+		while (WAIT_FOR && !existsSync(WAIT_FOR)) await new Promise((r) => setTimeout(r, 50));
 		const text = f.text ?? readFileSync(f.path, "utf8");
 		out(fileLine(f.path, text, llm));
 	}
@@ -231,7 +237,9 @@ function checkEndpoint(flags) {
 	}
 	const result = {
 		ok: error === null, url, model,
-		models: error === null ? ["small-1", "large-2"] : [],
+		models: error === null ? ["large-2", "small-1"] : [],
+		// Listed oldest first, as servers often do; the plugin shows the newest first.
+		model_info: error === null ? [{ id: "large-2", created: 1700000000 }, { id: "small-1", created: 1790000000 }] : [],
 		latency_ms: error === null ? 12 : null,
 		error,
 	};

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultModel, explainFailure, OTHER, PROVIDERS, providerFor, sameUrl, type Provider } from "../../src/prosefix/providers";
+import { defaultModel, explainFailure, newestFirst, OTHER, PROVIDERS, providerFor, sameUrl, type Provider } from "../../src/prosefix/providers";
 
 describe("PROVIDERS", () => {
 	it("lists the five providers in order", () => {
@@ -60,6 +60,18 @@ describe("explainFailure", () => {
 		expect(explainFailure(OTHER, "403 Forbidden")).toBe("The key didn't work. Check it, then try again.");
 	});
 
+	// Errors as prosefix 0.3.0 reports them.
+	it("says the server had a problem when the model behind it failed", () => {
+		const down = "custom returned HTTP 500: {\"error\":{\"message\":\"litellm.InternalServerError: Cannot connect\"}}";
+		expect(explainFailure(OTHER, down)).toBe("The language model's server had a problem. Try again in a while.");
+		expect(explainFailure(byId("openai"), down)).toBe("OpenAI's server had a problem. Try again in a while.");
+	});
+
+	it("asks about the key when the server lists no models", () => {
+		const none = "no model set for http://h:4000/v1 and the server lists none; pass --model";
+		expect(explainFailure(OTHER, none)).toBe("The server didn't list any models. Check the key, then try again.");
+	});
+
 	it("says the provider couldn't be reached otherwise", () => {
 		expect(explainFailure(byId("openrouter"), "Connection refused [Errno 61]")).toBe(
 			"Couldn't reach OpenRouter. Check the internet connection, then try again.",
@@ -82,5 +94,21 @@ describe("sameUrl", () => {
 		expect(sameUrl("https://api.openai.com/v1", "https://openrouter.ai/api/v1")).toBe(false);
 		expect(sameUrl("https://api.openai.com/v1", null)).toBe(false);
 		expect(sameUrl("", "")).toBe(false);
+	});
+});
+
+describe("newestFirst", () => {
+	it("puts the newest model first and undated ones last, in prosefix's order", () => {
+		expect(newestFirst({
+			models: ["old", "nodate-a", "new", "nodate-b", "mid"],
+			model_info: [
+				{ id: "old", created: 1600000000 }, { id: "nodate-a", created: null }, { id: "new", created: 1790000000 },
+				{ id: "nodate-b", created: null }, { id: "mid", created: 1700000000 },
+			],
+		})).toEqual(["new", "mid", "old", "nodate-a", "nodate-b"]);
+	});
+
+	it("keeps prosefix's order without model_info", () => {
+		expect(newestFirst({ models: ["b", "a"] })).toEqual(["b", "a"]);
 	});
 });

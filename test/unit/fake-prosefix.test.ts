@@ -249,7 +249,7 @@ describe("fake prosefix", () => {
 		run(["--setup", "--url", url, "--key-stdin", "--json"], { input: "sk-secret\n", state });
 		const keyed = run(["--check-endpoint", "--json", "--url", url], { state });
 		expect(keyed.status).toBe(0);
-		expect((JSON.parse(keyed.stdout) as EndpointCheck).models).toEqual(["small-1", "large-2"]);
+		expect((JSON.parse(keyed.stdout) as EndpointCheck).models).toEqual(["large-2", "small-1"]);
 		expect(run(["--check-endpoint", "--json", "--url", "https://other.example.com/v1"], { state }).status).toBe(1);
 	});
 
@@ -276,7 +276,7 @@ describe("fake prosefix", () => {
 		});
 		expect(res.status).toBe(0);
 		const check = JSON.parse(res.stdout) as EndpointCheck;
-		expect(check).toMatchObject({ ok: true, models: ["small-1", "large-2"], latency_ms: 12, error: null });
+		expect(check).toMatchObject({ ok: true, models: ["large-2", "small-1"], latency_ms: 12, error: null });
 		const log = readFileSync(join(state, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { argv: string[]; stdin: string });
 		expect(log).toHaveLength(1);
 		expect(log[0]?.argv.join(" ")).not.toContain("sk-secret");

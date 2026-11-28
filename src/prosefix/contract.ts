@@ -109,7 +109,7 @@ export interface DoctorReport {
 	python: string;
 	tools: DoctorTool[];
 	endpoint: { found: boolean; url: string | null; model: string | null; source: string | null; error: string | null };
-	config_file: string;
+	config_file: string | null;
 	settings_file: string | null;
 }
 
@@ -118,6 +118,8 @@ export interface EndpointCheck {
 	url: string;
 	model: string;
 	models: string[];
+	/** Each model's creation time in Unix seconds, or null when the endpoint doesn't say. */
+	model_info?: Array<{ id: string; created: number | null }>;
 	latency_ms: number | null;
 	error: string | null;
 }
@@ -129,6 +131,9 @@ export interface SetupResult {
 	model: string;
 	error: string | null;
 }
+
+/** prosefix's choice for leaving the text as it is. */
+export const KEEP = "KEEP";
 
 export function isQuestion(item: ReviewItem): boolean {
 	return (item.options?.length ?? 0) > 0 && !!item.key;
