@@ -315,6 +315,37 @@ describe("RunController", () => {
 		expect(note(run, ESSAY)).toMatchObject({ status: "error", reason: ANSWER_NOT_APPLIED, details: "practise \u2192 practice" });
 	});
 
+	it("doesn't take another question on the same words for the answered one", async () => {
+		const { io, ctl } = setup();
+		const path = "Drafts/twice.md";
+		io.set(path, "One license here, one license there.\n");
+		const run = await ctl.start({ path, isFolder: false }, opts);
+		const [firstQ, secondQ] = note(run, path).questions;
+		ctl.answer(run.id, { note: path, key: firstQ?.key ?? "", choice: "licence" });
+		await ctl.flush();
+		expect(io.notes.get(path)).toBe("One licence here, one license there.\n");
+		// The second question, on the same words and line, stays open with its own key.
+		expect(note(run, path).questions.map((q) => q.key)).toEqual([secondQ?.key]);
+		expect(note(run, path).status).toBe("changed");
+	});
+
+	it("places an answer in a CRLF file when its question came from the editor's text", async () => {
+		const { io, state, ctl } = setup();
+		const output = fixture("essay").output ?? "";
+		const crlf = output.replace(/\n/g, "\r\n");
+		// The note is open with nothing to change, so nothing is written and the file keeps its CRLF line endings.
+		io.set(ESSAY, crlf);
+		io.editors.set(ESSAY, output);
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		expect(io.notes.get(ESSAY)).toBe(crlf);
+		const licence = question(run, ESSAY, "licence");
+		// Closed before the answer, so the re-run reads the file.
+		io.editors.delete(ESSAY);
+		ctl.answer(run.id, { note: ESSAY, key: licence.key ?? "", choice: "KEEP" });
+		await ctl.flush();
+		expect(decided(state).map((d) => crlf.slice(d.start, d.end))).toEqual(["license"]);
+	});
+
 	it("trusts an applied answer that prosefix merged with a later change", async () => {
 		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_DECIDED_BY: "typos" } });
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);

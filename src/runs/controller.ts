@@ -4,7 +4,7 @@
 import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
-import { editorHolds, editorOffset, sha256 } from "../text";
+import { answeredPlace, editorHolds, editorOffset, fileOffset, sha256 } from "../text";
 import { openQuestions, type NoteState, type Run } from "./model";
 import type { NoteIO } from "./notes-io";
 import { newRunId, type RunStore } from "./store";
@@ -421,13 +421,19 @@ export class RunController {
 				const prosefix = await this.deps.prosefix();
 				const full = io.fullPath(note.path);
 				const stdinText = io.openEditorText(note.path);
-				// prosefix places an answer by its offsets in the text it re-runs on. That is the editor's text when the
-				// note is open, which holds "\n" where the text the question came from may hold "\r\n".
-				const place = (text: string, offset: number | undefined): number | undefined =>
-					offset === undefined || stdinText === null ? offset : editorOffset(text, offset);
-				await prosefix.decide(batch.items.map(({ answer, item, word, text }) => ({
-					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
-					start: place(text, item.start), end: place(text, item.end),
+				const file = stdinText === null ? await io.read(note.path).catch(() => null) : null;
+				// prosefix places an answer by its offsets in the text it re-runs on: the editor's text when the note is
+				// open, which holds "\n" where the question's text may hold "\r\n", or else the file, which may hold
+				// "\r\n" where a question from an editor's text holds "\n".
+				const place = (text: string, offset: number | undefined): number | undefined => {
+					if (offset === undefined) return undefined;
+					if (stdinText !== null) return editorOffset(text, offset);
+					if (file !== null && !text.includes("\r") && file.includes("\r\n")) return fileOffset(file, offset);
+					return offset;
+				};
+				const placed = batch.items.map(({ item, text }) => ({ start: place(text, item.start), end: place(text, item.end) }));
+				await prosefix.decide(batch.items.map(({ answer, item, word }, i) => ({
+					path: full, key: answer.key, choice: answer.choice, word, options: item.options, ...placed[i],
 				})), { timeoutMs: this.rerunTimeoutMs });
 				const lines: FileLine[] = [];
 				await prosefix.run(
@@ -435,15 +441,15 @@ export class RunController {
 					(line) => lines.push(line),
 					{ stdin: stdinText ?? undefined, signal: this.unload.signal, timeoutMs: this.rerunTimeoutMs },
 				);
-				return { line: lines[0], stdinText };
+				return { line: lines[0], stdinText, placed };
 			});
 			this.cacheWork = work.catch(() => undefined);
-			const { line, stdinText } = await work;
+			const { line, stdinText, placed } = await work;
 			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
 			unpend();
 			await this.checkEdited(note, line, stdinText);
 			await this.applyTo(run, note, line, stdinText, true);
-			this.checkApplied(note, batch, line);
+			this.checkApplied(note, batch, line, placed);
 		} catch (e) {
 			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
 			// were answered may have moved their words; such a question is dropped, as its next answer would send the
@@ -490,20 +496,29 @@ export class RunController {
 	 * when it merges an answer with a later change in the same place:
 	 * - prosefix's output is settled, so a cached re-run of the plugin's own text changes it only through answers. A
 	 *   re-run that changed nothing dropped every answer that changes the text.
-	 * - An answer whose question comes back open was dropped: the same key, or the same word and options on its line.
-	 * The details list only the dropped answers.
+	 * - An answer whose question comes back open was dropped: the same key, or a question with the same word and
+	 *   options at the answer's place in the output (answeredPlace). Another question on the same words elsewhere
+	 *   doesn't count.
+	 * The details list only the dropped answers. `placed` holds each answer's offsets in the text prosefix re-ran on.
 	 */
-	private checkApplied(note: NoteState, batch: Batch, line: FileLine): void {
+	private checkApplied(
+		note: NoteState, batch: Batch, line: FileLine, placed: Array<{ start?: number; end?: number }>,
+	): void {
 		if (note.status === "conflict" || note.status === "error") return;
 		const choiceText = (choice: Choice): string => (typeof choice === "string" ? choice : choice.text);
 		const wanted = batch.items.filter(({ answer, word }) => {
 			const choice = choiceText(answer.choice);
 			return choice !== KEEP && choice !== word;
 		});
-		const reopened = ({ answer, item, word }: Batch["items"][number]): boolean => note.questions.some((q) =>
-			q.key === answer.key || (q.line === item.line && JSON.stringify(q.options) === JSON.stringify(item.options) &&
-				note.text.slice(q.start, q.end) === word));
-		const dropped = wanted.filter((p) => line.status !== "changed" || reopened(p));
+		const reopened = (i: number): boolean => {
+			const { answer, item, word } = batch.items[i] ?? {};
+			const { start, end } = placed[i] ?? {};
+			const place = start === undefined || end === undefined ? null : answeredPlace(start, end, line.changes ?? []);
+			return note.questions.some((q) => q.key === answer?.key || (place !== null && q.start !== undefined &&
+				q.end !== undefined && q.start < place.end && place.start < q.end &&
+				JSON.stringify(q.options) === JSON.stringify(item?.options) && note.text.slice(q.start, q.end) === word));
+		};
+		const dropped = wanted.filter((p) => line.status !== "changed" || reopened(batch.items.indexOf(p)));
 		if (dropped.length === 0) return;
 		note.status = "error";
 		note.reason = ANSWER_NOT_APPLIED;

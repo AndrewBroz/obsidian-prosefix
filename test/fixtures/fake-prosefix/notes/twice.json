@@ -1,0 +1,41 @@
+{
+  "original": "One license here, one license there.\n",
+  "output": "One license here, one license there.\n",
+  "changes": [],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "licence or license?",
+      "start": 4,
+      "end": 11,
+      "options": [
+        "licence",
+        "license"
+      ],
+      "suggestion": null,
+      "confidence": null,
+      "reason": "",
+      "key": "1f3a5c7e9b0d2f4a6c8e0b1d"
+    },
+    {
+      "pass": "stylefix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "licence or license?",
+      "start": 22,
+      "end": 29,
+      "options": [
+        "licence",
+        "license"
+      ],
+      "suggestion": null,
+      "confidence": null,
+      "reason": "",
+      "key": "2e4b6d8f0a1c3e5b7d9f1a3c"
+    }
+  ]
+}

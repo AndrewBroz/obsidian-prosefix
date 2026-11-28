@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { editorHolds, editorLineEnds, editorOffset, minimalEdit, questionContext, sha256 } from "../../src/text";
+import {
+	answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, minimalEdit, questionContext, sha256,
+} from "../../src/text";
 
 describe("sha256", () => {
 	it("hashes UTF-8 text", () => {
@@ -77,6 +79,34 @@ describe("editorHolds", () => {
 describe("editorLineEnds", () => {
 	it("turns CRLF and a lone CR into LF", () => {
 		expect(editorLineEnds("a\r\nb\rc\n")).toBe("a\nb\nc\n");
+	});
+});
+
+describe("answeredPlace", () => {
+	const change = (start: number, end: number, after: string) => ({ start, end, after });
+
+	it("moves the place by the growth of changes before it", () => {
+		expect(answeredPlace(10, 17, [change(0, 3, "abcdef")])).toEqual({ start: 13, end: 20 });
+	});
+
+	it("takes in a change that overlaps the place, or is inserted at it", () => {
+		expect(answeredPlace(10, 17, [change(10, 17, "licence!")])).toEqual({ start: 10, end: 18 });
+		expect(answeredPlace(10, 17, [change(8, 12, "xy")])).toEqual({ start: 8, end: 15 });
+		expect(answeredPlace(10, 17, [change(10, 10, "a ")])).toEqual({ start: 10, end: 19 });
+	});
+
+	it("leaves out changes after the place", () => {
+		expect(answeredPlace(10, 17, [change(20, 21, "zzz")])).toEqual({ start: 10, end: 17 });
+	});
+});
+
+describe("fileOffset", () => {
+	it("is the inverse of editorOffset for a CRLF file", () => {
+		const file = "One teh.\r\nTwo teh.\nThree teh.";
+		const editor = editorLineEnds(file);
+		for (let pos = 0; pos <= editor.length; pos++) expect(editorOffset(file, fileOffset(file, pos))).toBe(pos);
+		const at = editor.lastIndexOf("teh");
+		expect(file.slice(fileOffset(file, at), fileOffset(file, at + 3))).toBe("teh");
 	});
 });
 

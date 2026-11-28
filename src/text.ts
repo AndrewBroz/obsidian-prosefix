@@ -37,6 +37,31 @@ export function minimalEdit(before: string, after: string): { from: number; to: 
 	return { from: prefix, to: before.length - suffix, text: after.slice(prefix, after.length - suffix) };
 }
 
+/**
+ * Where an answered question's words are after a re-run, as UTF-16 offsets into its output. `start` and `end` are
+ * the question's offsets in the re-run's input, and `changes` the re-run's changes, with offsets into that input.
+ * A change before the place moves it; a change that overlaps it, or is inserted at it, becomes part of it. This
+ * follows prosefix's own _answered_place (engine.py), which settles questions at the same place.
+ */
+export function answeredPlace(
+	start: number, end: number, changes: Array<{ start: number; end: number; after: string }>,
+): { start: number; end: number } {
+	let lo = start;
+	let hi = end;
+	let before = 0;
+	let within = 0;
+	for (const c of changes) {
+		const grow = c.after.length - (c.end - c.start);
+		if (c.start < start && c.end <= start) before += grow;
+		else if (c.start < end || c.start === start) {
+			lo = Math.min(lo, c.start);
+			hi = Math.max(hi, c.end);
+			within += grow;
+		}
+	}
+	return { start: lo + before, end: hi + before + within };
+}
+
 /** The last `n` characters of `s`, not starting inside a surrogate pair. */
 function tail(s: string, n: number): string {
 	if (n <= 0) return "";
@@ -115,4 +140,14 @@ export function editorOffset(text: string, offset: number): number {
 	let crlf = 0;
 	for (let i = text.indexOf("\r\n"); i >= 0 && i + 1 < offset; i = text.indexOf("\r\n", i + 2)) crlf++;
 	return offset - crlf;
+}
+
+/**
+ * The offset in `file` of editor position `position`: the inverse of editorOffset. Each "\r\n" in the file before it
+ * is one position in an editor and two characters in the file.
+ */
+export function fileOffset(file: string, position: number): number {
+	let i = 0;
+	for (let pos = 0; pos < position && i < file.length; pos++) i += file.startsWith("\r\n", i) ? 2 : 1;
+	return i;
 }
