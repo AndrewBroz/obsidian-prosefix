@@ -18,7 +18,7 @@ describe("suggestionText", () => {
 	});
 
 	it("never shows why no model answered as the suggestion's reason", () => {
-		for (const reason of ["no model configured", "only cached decisions are used", "model error"]) {
+		for (const reason of ["no model configured", "model error"]) {
 			expect(suggestionText(question({ suggestion: "licence", reason, confidence: null }), "")).toBe("Suggested: licence");
 			expect(suggestionText(question({ suggestion: null, reason, confidence: null }), "")).toBeNull();
 		}

@@ -35,7 +35,7 @@ const WORDS_QUESTION = /^Keep '[\s\S]*', or change it to '[\s\S]*'\?$/;
  * prosefix 0.3.1's reasons for a question without a model's answer. They say why no model answered, never why the
  * suggestion is right, so the Suggested line leaves them out.
  */
-const NO_ANSWER_REASONS = new Set(["no model configured", "only cached decisions are used", "model error"]);
+const NO_ANSWER_REASONS = new Set(["no model configured", "model error"]);
 
 /** A message that reports what happened to the model rather than asking the person anything. */
 export function isLogMessage(message: string): boolean {

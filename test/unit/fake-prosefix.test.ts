@@ -119,7 +119,7 @@ describe("fake prosefix", () => {
 		expect(now.questions.map((q) => q.message)).toEqual([
 			"Keep 'license', or change it to 'licence'?", "Keep 'practise', or change it to 'practice'?",
 		]);
-		expect(questions({}, ["--llm", "cached"]).questions.map((q) => q.reason)).toEqual(["noun sense", "only cached decisions are used"]);
+		expect(questions({}, ["--llm", "cached"]).questions.map((q) => q.reason)).toEqual(["noun sense", "no model configured"]);
 		const failed = questions({ FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
 		expect(failed.questions.map((q) => [q.suggestion, q.reason])).toEqual([[null, "model error"], [null, "model error"]]);
 		expect(failed.summary.endpoint?.error).toBe("custom returned HTTP 500: Cannot connect");
@@ -418,6 +418,25 @@ describe("fake prosefix", () => {
 		}
 		expect(text).toBe(second?.output);
 		expect(changes[2]).toMatchObject({ before: "s", after: "c", line: 2, decided_by: "user" });
+	});
+
+	it("moves a decision's change back into the original past a longer change near it", () => {
+		const dir = tempDir();
+		const state = tempDir();
+		const path = join(dir, "near.md");
+		const near = JSON.parse(readFileSync(join(FAKE_DIR, "notes", "near.json"), "utf8")) as { original: string };
+		writeFileSync(path, near.original);
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		const q = first?.review?.filter(isQuestion)[0];
+		expect(run(["--decide"], { input: JSON.stringify({ decisions: [{ path, key: q?.key, choice: "c" }] }), state }).status).toBe(0);
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		let text = near.original;
+		for (const c of [...(second?.changes ?? [])].sort((a, b) => b.start - a.start)) {
+			expect(text.slice(c.start, c.end)).toBe(c.before);
+			text = text.slice(0, c.start) + c.after + text.slice(c.end);
+		}
+		expect(text).toBe("aaaa c cdx.\n");
+		expect(text).toBe(second?.output);
 	});
 
 	it("keeps a user change from splitting a surrogate pair", () => {

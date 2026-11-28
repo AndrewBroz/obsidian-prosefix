@@ -140,7 +140,9 @@ function settle(note, path, llm) {
 		} else {
 			q.message = wordsQuestion(word, q.options);
 			if (MODEL_ERROR) q.reason = "model error";
-			else if (q.suggestion == null && (llm === "none" || llm === "cached")) q.reason = "only cached decisions are used";
+			// prosefix 0.3.1 gives this reason under --llm cached and none too. "only cached decisions are used" is only a
+			// summary's skipped.why.
+			else if (q.suggestion == null && (llm === "none" || llm === "cached")) q.reason = "no model configured";
 		}
 		review.push(q);
 	}
@@ -186,8 +188,10 @@ function userChange(text, base) {
 function composedChanges(note, base) {
 	if (base === note.output) return note.changes;
 	const u1 = userChange(note.output, base);
+	// `back` is how much longer the output is than the original before the answer. A change counts when it ends
+	// before the answer's place in the original, which is its place in the output less `back`.
 	let back = 0;
-	for (const c of note.changes) if (c.end <= u1.start + back) back += c.after.length - c.before.length;
+	for (const c of note.changes) if (c.end <= u1.start - back) back += c.after.length - c.before.length;
 	const start = u1.start - back;
 	return [...note.changes, { ...u1, start, end: u1.end - back, line: lineOf(note.original, start) }];
 }
