@@ -4,7 +4,7 @@ import type ProsefixPlugin from "../main";
 import { errorDetails, ProsefixError } from "../prosefix/cli";
 import { MIN_VERSION } from "../prosefix/locate";
 import {
-	BREW_INSTALL, POLL_MS, PROSEFIX_INSTALL, reinstallCommand, screenFor, upgradeCommand, versionFailed, versionProblem,
+	BREW_INSTALL, CheckOrder, POLL_MS, PROSEFIX_INSTALL, reinstallCommand, screenFor, upgradeCommand, versionFailed, versionProblem,
 	withBrew, type Screen, type SetupCheck,
 } from "../setup-steps";
 import { openApp, renderCommand } from "./commands";
@@ -126,8 +126,8 @@ export class SetupWizard {
 	private checking = false;
 	private model: ModelSetup | null = null;
 	private destroyed = false;
-	/** Counts calls of `render`, so a slower check that began before the newest one never draws. */
-	private renders = 0;
+	/** Orders render's and tick's checks, so a slower, older one never draws over a newer one. */
+	private order = new CheckOrder();
 
 	constructor(
 		private plugin: ProsefixPlugin,
@@ -135,14 +135,11 @@ export class SetupWizard {
 		private onReady: () => void,
 	) {}
 
-	/**
-	 * Checks the setup and shows the step that comes next. Calls `onReady` when nothing is left. Only the newest
-	 * render shows its check, so an older, slower one can't draw over it.
-	 */
+	/** Checks the setup and shows the step that comes next. Calls `onReady` when nothing is left. */
 	async render(): Promise<void> {
-		const generation = ++this.renders;
+		const seq = this.order.start();
 		const check = await checkSetup(this.plugin);
-		if (!this.destroyed && generation === this.renders) this.show(check);
+		if (!this.destroyed && this.order.mayDraw(seq)) this.show(check);
 	}
 
 	destroy(): void {
@@ -271,15 +268,15 @@ export class SetupWizard {
 		});
 	}
 
-	/** Re-checks and moves to another screen only when the step has changed. A render since it began wins. */
+	/** Re-checks and moves to another screen only when the step has changed. */
 	private async tick(force = false): Promise<void> {
 		if (this.checking || (!force && !this.el.isShown())) return;
 		this.checking = true;
-		const generation = this.renders;
+		const seq = this.order.start();
 		try {
 			const check = await checkSetup(this.plugin);
-			if (this.destroyed || generation !== this.renders) return;
-			if (force || screenFor(check) !== this.screen) this.show(check);
+			if (this.destroyed) return;
+			if ((force || screenFor(check) !== this.screen) && this.order.mayDraw(seq)) this.show(check);
 		} finally {
 			this.checking = false;
 		}
