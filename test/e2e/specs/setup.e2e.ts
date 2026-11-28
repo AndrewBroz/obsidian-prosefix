@@ -2,10 +2,10 @@ import { browser, expect } from "@wdio/globals";
 import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { after, afterEach, before, describe, it } from "mocha";
+import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, setLocal, settle, useFakeProsefix,
+	byText, captureConsole, clearNotices, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, setLocal, settle, useFakeProsefix,
 } from "../helpers";
 
 // The guided setup in the panel and the status in settings, against the fake prosefix. Each test sets up the
@@ -116,6 +116,10 @@ describe("Setup", function() {
 		}, saved);
 	});
 
+	beforeEach(async function() {
+		await clearNotices();
+	});
+
 	afterEach(async function() {
 		await settle();
 		expect(await consoleErrors()).toEqual([]);
@@ -138,6 +142,21 @@ describe("Setup", function() {
 		// The next step chooses the language model, as this doctor report has none.
 		await useFakeProsefix(newState(), { FAKE_PROSEFIX_DOCTOR: "doctor-no-model" });
 		await expect(browser.$(`${PANEL} h3`)).toHaveText("Choose a language model", { wait: 5000 });
+	});
+
+	it("has drawn the setup again when showing it resolves", async function() {
+		await useFakeProsefix(newState(), { FAKE_PROSEFIX_DOCTOR: "doctor-no-model" });
+		await showSetup();
+		await expect(browser.$(`${PANEL} h3`)).toHaveText("Choose a language model", { wait: 10_000 });
+		// Showing it again checks again. What is on screen when that resolves must stay, or a test (or a user) acts on
+		// a screen that is about to be replaced.
+		const stayed = await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.showSetup();
+			const provider = document.querySelector(".prosefix-panel .prosefix-provider");
+			await new Promise((resolve) => window.setTimeout(resolve, 1500));
+			return provider?.isConnected ?? false;
+		}, PLUGIN_ID);
+		expect(stayed).toBe(true);
 	});
 
 	it("status lists the missing tool", async function() {

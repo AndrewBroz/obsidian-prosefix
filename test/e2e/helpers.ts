@@ -126,6 +126,16 @@ export async function backgroundAlpha(element: ReturnType<typeof browser.$> | We
 	return colorAlpha((await resolved.getCSSProperty("background-color")).value);
 }
 
+/**
+ * Takes every notice off the screen. A notice stays about 5 s and sits over the panel's top right, so one left by an
+ * earlier test can take a later test's click. Each spec calls this before each test.
+ */
+export async function clearNotices() {
+	await browser.execute(() => {
+		for (const notice of document.querySelectorAll(".notice")) notice.remove();
+	});
+}
+
 /** Text of the notices on screen. */
 export async function notices(): Promise<string[]> {
 	return browser.execute(() => [...document.querySelectorAll(".notice")].map(n => n.textContent ?? ""));

@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, runCommand, settle, useFakeProsefix,
+	byText, captureConsole, clearNotices, consoleErrors, notices, openNote, PLUGIN_ID, runCommand, settle, useFakeProsefix,
 } from "../helpers";
 
 // Runs on the fixture folder Drafts/ against the fake prosefix, and answers its questions in the panel. Each test
@@ -138,6 +138,7 @@ describe("Runs", function() {
 
 	beforeEach(async function() {
 		await idle();
+		await clearNotices();
 		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")));
 		// Closed notes, so the fake reads on disk what the plugin then writes, and the original texts back.
 		await browser.executeObsidian(async ({ app }, originals) => {

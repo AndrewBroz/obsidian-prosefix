@@ -2,9 +2,9 @@ import { browser, expect } from "@wdio/globals";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { before, describe, it } from "mocha";
+import { before, beforeEach, describe, it } from "mocha";
 
-import { captureConsole, consoleErrors, PLUGIN_ID, settle, useFakeProsefix } from "../helpers";
+import { captureConsole, clearNotices, consoleErrors, PLUGIN_ID, settle, useFakeProsefix } from "../helpers";
 
 type Tab = { id: string; containerEl: HTMLElement; update?(): void };
 type Settings = { open(): void; close(): void; openTabById(id: string): void; activeTab: Tab | null; pluginTabs: Tab[] };
@@ -14,6 +14,10 @@ type Host = { setting: Settings; plugins: { plugins: Record<string, { supported:
 describe("Settings", function() {
 	before(async function() {
 		await captureConsole();
+	});
+
+	beforeEach(async function() {
+		await clearNotices();
 	});
 
 	it("shows the language model and status sections", async function() {

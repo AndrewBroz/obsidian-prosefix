@@ -90,7 +90,7 @@ export class ProsefixView extends ItemView {
 		this.contentEl.tabIndex = 0;
 		this.registerDomEvent(this.contentEl, "keydown", (event) => this.onKey(event));
 		this.register(this.plugin.controller.on("change", () => this.schedule()));
-		if (this.plugin.supported) this.showSetup();
+		if (this.plugin.supported) void this.showSetup();
 		else this.contentEl.createEl("p", { cls: "prosefix-faint", text: MACOS_ONLY });
 		return Promise.resolve();
 	}
@@ -103,18 +103,18 @@ export class ProsefixView extends ItemView {
 		return Promise.resolve();
 	}
 
-	/** The guided setup. It goes straight on to the runs when nothing is missing. A wizard on screen checks again. */
-	showSetup(): void {
-		if (this.wizard) {
-			void this.wizard.render();
-			return;
-		}
+	/**
+	 * The guided setup. It goes straight on to the runs when nothing is missing. A wizard on screen checks again.
+	 * Resolves once the setup's screen is drawn.
+	 */
+	showSetup(): Promise<void> {
+		if (this.wizard) return this.wizard.render();
 		this.showingRuns = false;
 		this.contentEl.empty();
 		const el = this.contentEl.createDiv();
 		el.createDiv({ cls: "prosefix-faint", text: "Checking prosefix…" });
 		this.wizard = new SetupWizard(this.plugin, el, () => this.showRuns());
-		void this.wizard.render();
+		return this.wizard.render();
 	}
 
 	private showRuns(): void {
@@ -141,7 +141,7 @@ export class ProsefixView extends ItemView {
 			}
 			const failed = this.plugin.controller.runs.filter((r) => r.state === "failed" && !this.seenFailures.has(r.id));
 			for (const run of failed) this.seenFailures.add(run.id);
-			if (failed.some((r) => r.error?.kind && SETUP_FAILURES.has(r.error.kind))) this.showSetup();
+			if (failed.some((r) => r.error?.kind && SETUP_FAILURES.has(r.error.kind))) void this.showSetup();
 			else this.render();
 		});
 	}

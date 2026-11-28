@@ -1,7 +1,7 @@
 import { browser, expect } from "@wdio/globals";
-import { before, describe, it } from "mocha";
+import { before, beforeEach, describe, it } from "mocha";
 
-import { ACTIVE_LEAF, captureConsole, consoleErrors, openNote, PLUGIN_ID, reloadPlugin, setMode, settle } from "../helpers";
+import { ACTIVE_LEAF, captureConsole, clearNotices, consoleErrors, openNote, PLUGIN_ID, reloadPlugin, setMode, settle } from "../helpers";
 
 // Starter spec: the plugin loads in real Obsidian, reloads cleanly, and a note renders in every view without errors.
 // Copy its shape for each bug you reproduce: fixture note in test/e2e/vaults/basic/, act like a user, then assert on
@@ -10,6 +10,10 @@ import { ACTIVE_LEAF, captureConsole, consoleErrors, openNote, PLUGIN_ID, reload
 describe("Plugin", function() {
 	before(async function() {
 		await captureConsole();
+	});
+
+	beforeEach(async function() {
+		await clearNotices();
 	});
 
 	it("is loaded and enabled", async function() {

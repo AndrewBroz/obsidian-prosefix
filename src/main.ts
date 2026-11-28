@@ -134,7 +134,7 @@ export default class ProsefixPlugin extends Plugin {
 	/** Shows the guided setup in the panel. */
 	async showSetup(): Promise<void> {
 		const view = (await this.activateView())?.view;
-		if (view instanceof ProsefixView) view.showSetup();
+		if (view instanceof ProsefixView) await view.showSetup();
 	}
 
 	/**
