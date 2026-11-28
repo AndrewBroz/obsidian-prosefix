@@ -2,7 +2,7 @@ import { browser, expect } from "@wdio/globals";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { afterEach, before, beforeEach, describe, it } from "mocha";
+import { afterEach, beforeEach, describe, it } from "mocha";
 
 import {
 	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, runCommand, settle, useFakeProsefix,
@@ -122,7 +122,8 @@ async function openKeys(): Promise<string[]> {
 }
 
 describe("Runs", function() {
-	before(async function() {
+	// Each test runs without the run dialog, unless it turns it on itself.
+	beforeEach(async function() {
 		await captureConsole();
 		await browser.executeObsidian(({ app }, id) => {
 			const plugin = (app as unknown as Host).plugins.plugins[id];
@@ -223,6 +224,62 @@ describe("Runs", function() {
 		expect(cards.map((c) => c.options)).toEqual([
 			["stoves, and"], ["…weekend”, and…", "…weekend,” and…"], ["The guide…"],
 		]);
+	});
+
+	it("says no changes are applied yet while questions are open", async function() {
+		const fixEssay = async () => {
+			const before = await newestId();
+			await browser.executeObsidian(async ({ app }, id) => {
+				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts/essay.md", isFolder: false });
+			}, PLUGIN_ID);
+			await nextRunEnds(before);
+		};
+		await fixEssay();
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 2 changes applied");
+		// The second run finds nothing to change, and the same questions open.
+		await fixEssay();
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ No changes applied yet");
+		expect(await openKeys()).toContain(PRACTISE_KEY);
+	});
+
+	it("keeps focus on the same button while a folder run redraws the panel", async function() {
+		// One note every 400 ms, so the panel redraws several times while the button has focus.
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")), { FAKE_PROSEFIX_DELAY_MS: "400" });
+		const before = await newestId();
+		await browser.executeObsidian(({ app }, id) => {
+			void (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts", isFolder: true });
+		}, PLUGIN_ID);
+		const cancel = `${NEWEST} .prosefix-run-status button`;
+		await browser.$(cancel).waitForExist();
+		// Focus as Tab gives it; a click would cancel the run.
+		await browser.execute((selector) => document.querySelector<HTMLElement>(selector)?.focus(), cancel);
+		await browser.waitUntil(() => browser.executeObsidian(({ app }, id) =>
+			((app as unknown as Host).plugins.plugins[id]?.controller.runs[0] as unknown as { done: number }).done >= 2, PLUGIN_ID),
+		{ timeoutMsg: "the run didn't reach its second note" });
+		await settle();
+		expect(await browser.execute(() => document.activeElement?.textContent)).toBe("Cancel");
+		await nextRunEnds(before);
+	});
+
+	it("opens one run dialog for two quick requests", async function() {
+		await browser.executeObsidian(({ app }, id) => {
+			const plugin = (app as unknown as Host).plugins.plugins[id];
+			if (!plugin) return;
+			plugin.settings.showRunDialog = true;
+			void plugin.fix({ path: "Drafts/essay.md", isFolder: false });
+			void plugin.fix({ path: "Drafts/essay.md", isFolder: false });
+		}, PLUGIN_ID);
+		const before = await newestId();
+		await browser.$(".modal-container .modal-title").waitForExist();
+		await settle(500);
+		expect(await browser.$$(".modal-container").length).toBe(1);
+		await browser.keys("Escape");
+		await browser.$(".modal-container").waitForExist({ reverse: true });
+		await browser.executeObsidian(({ app }, id) => {
+			const plugin = (app as unknown as Host).plugins.plugins[id];
+			if (plugin) plugin.settings.showRunDialog = false;
+		}, PLUGIN_ID);
+		expect(await newestId()).toBe(before);
 	});
 
 	it("Edit… stores your own words", async function() {
