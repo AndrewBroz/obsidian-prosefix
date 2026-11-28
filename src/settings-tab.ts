@@ -42,6 +42,9 @@ const defaults: Section = () => ({
 			type: "dropdown", options: MODEL_LABELS,
 		}),
 		control("showRunDialog", "Ask before each run", "Show the options before prosefix runs.", { type: "toggle" }),
+		control("showMarks", "Mark changes in notes", "Highlight the changes from a note's latest run in the note. Point at one to see what it was, or to undo it.", {
+			type: "toggle",
+		}),
 	],
 });
 

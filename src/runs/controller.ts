@@ -5,7 +5,7 @@ import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
 import { answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, sha256 } from "../text";
-import { openQuestions, type AppliedChange, type NoteState, type Run } from "./model";
+import { openQuestions, type AppliedChange, type NoteState, type Run, type Span } from "./model";
 import type { NoteIO } from "./notes-io";
 import { appliedOnly, carry, outputPlaces, setPlaces, shiftPast, throughChanges, undoOne } from "./places";
 import { newRunId, type RunStore } from "./store";
@@ -89,6 +89,8 @@ export class RunController {
 	private inFlight = new Map<string, Promise<void>>();
 	/** The last store write for each run. RunStore checks for a folder, then makes it, so writes go one at a time. */
 	private saves = new Map<string, Promise<void>>();
+	/** The notes changesIn has read, as the plugin last wrote them, by batch key (keepWritten). */
+	private written = new Map<string, string>();
 	/** The timer of each run's waiting save, by run id. */
 	private dirty = new Map<string, { run: Run; timer: number }>();
 	/**
@@ -312,7 +314,7 @@ export class RunController {
 			const written = await this.write(run, note, line.output, line.input_sha256, stdinText);
 			if (written === null) return;
 			this.placeChanges(note, line, written, rerun && { ...rerun, before });
-			await this.persist(run.id, () => store.saveWritten(run.id, note.path, written));
+			await this.keepWritten(run, note, written);
 		}
 		// A note the plugin has written stays changed, even when a re-run changes nothing more.
 		note.status = note.written === null ? line.status : "changed";
@@ -380,6 +382,53 @@ export class RunController {
 		const written = io.openEditorText(note.path) ?? output;
 		note.written = sha256(written);
 		return written;
+	}
+
+	/**
+	 * Saves the note as the plugin wrote it, where its changes' places point. A copy changesIn has read is kept in
+	 * memory up to date; others stay on disk only, since a folder run may write thousands of notes.
+	 */
+	private async keepWritten(run: Run, note: NoteState, written: string): Promise<void> {
+		const k = batchKey(run.id, note.path);
+		if (this.written.has(k)) this.written.set(k, written);
+		await this.persist(run.id, () => this.deps.store.saveWritten(run.id, note.path, written));
+	}
+
+	/** The note as the plugin last wrote it, from memory or the run store. Null when the plugin hasn't written it. */
+	private async writtenText(run: Run, note: NoteState): Promise<string | null> {
+		if (note.written === null) return null;
+		const k = batchKey(run.id, note.path);
+		// A copy being saved is read once it is on disk.
+		if (!this.written.has(k)) await this.saves.get(run.id);
+		const known = this.written.get(k) ?? (await this.deps.store.readWritten(run.id, note.path));
+		if (known === null) return null;
+		this.written.set(k, known);
+		return known;
+	}
+
+	/**
+	 * Where the note's changes are in `text`, the note as it is now (an editor's text, say). A change is left out when
+	 * it has no place, or an edit since touched it (carry). For marking changes and showing one in the note.
+	 */
+	async changesIn(runId: string, notePath: string, text: string): Promise<Array<{ change: AppliedChange; span: Span }>> {
+		const { run, note } = this.find(runId, notePath);
+		if (!run || !note || note.changes.length === 0) return [];
+		const written = await this.writtenText(run, note);
+		if (written === null) return [];
+		return note.changes.flatMap((change) => {
+			const span = change.place ? carry(written, text, change.place) : null;
+			const holds = span && editorLineEnds(text.slice(span.start, span.end)) === editorLineEnds(change.after);
+			return span && holds ? [{ change, span }] : [];
+		});
+	}
+
+	/** Hides the marks of these changes in the note. The changes stay applied and listed. */
+	hideMarks(runId: string, notePath: string, changes: AppliedChange[]): void {
+		const { run, note } = this.find(runId, notePath);
+		if (!run || !note) return;
+		for (const change of changes) if (note.changes.includes(change)) change.hidden = true;
+		this.saveSoon(run);
+		this.emit();
 	}
 
 	/** Takes the question off the note at once and sends it with the note's next batch. */
@@ -695,7 +744,7 @@ export class RunController {
 		// The note held edits of the user's, which Undo this note must not write over unasked.
 		if (editorLineEnds(current) !== editorLineEnds(before)) note.editedSinceWrite = true;
 		note.written = sha256(written);
-		await this.persist(run.id, () => store.saveWritten(run.id, note.path, written));
+		await this.keepWritten(run, note, written);
 		// With every change undone and nothing else in it, the note is as it was before the run.
 		if (note.changes.length === 0 && note.questions.length === 0 && !note.editedSinceWrite) {
 			const snapshot = await store.readSnapshot(run.id, note.path);

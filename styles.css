@@ -633,6 +633,54 @@ button.prosefix-lazy {
 	margin-inline-start: auto;
 }
 
+.prosefix-change-show {
+	cursor: pointer;
+	border-radius: var(--radius-s);
+}
+
+.prosefix-change-show:hover,
+.prosefix-change-show:focus-visible {
+	background-color: var(--background-modifier-hover);
+}
+
+/* A change from the newest run, in the note's editor. */
+.prosefix-change-mark {
+	border-bottom: 2px solid var(--color-accent);
+	background-color: hsla(var(--color-accent-hsl), 0.12);
+}
+
+/* Where text was deleted. */
+.prosefix-change-mark-deleted {
+	display: inline-block;
+	width: 2px;
+	height: 1em;
+	margin: 0 1px;
+	vertical-align: text-bottom;
+	background-color: var(--color-accent);
+}
+
+/* CodeMirror's own tooltip box is light in every theme, so the mark's tooltip takes Obsidian's colours. */
+.cm-tooltip:has(> .prosefix-mark-tooltip) {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-primary);
+	box-shadow: var(--shadow-s);
+	color: var(--text-normal);
+}
+
+.prosefix-mark-tooltip {
+	max-width: 360px;
+	padding: var(--size-4-2) var(--size-4-3);
+	font-size: var(--font-ui-small);
+}
+
+.prosefix-mark-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-1);
+	margin-top: var(--size-4-1);
+}
+
 .prosefix-change-said {
 	margin-top: var(--size-2-1);
 	color: var(--text-warning);

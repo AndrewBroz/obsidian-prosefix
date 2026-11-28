@@ -1,20 +1,12 @@
 // "Review all": every change a run applied, grouped by note, for reading. Each note, and each change, can be undone
-// from here.
+// from here, and clicking a change shows it in the note.
 import { type App, Modal } from "obsidian";
 import type { ChangeUndo } from "../runs/controller";
 import type { AppliedChange, Run } from "../runs/model";
-import { count, noteLabel, scopeLabel } from "./labels";
+import { changeText, count, NOT_UNDONE, noteLabel, scopeLabel } from "./labels";
 
 /** prosefix marks changes that came from the user's answers with this `decided_by`. */
 const BY_USER = "user";
-
-/** Why a change wasn't undone, by what undoing it did. A change that was undone leaves the list. */
-const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
-	moved: "This part of the note has changed since the run, so this change can't be undone on its own. Edit the note by hand instead.",
-	busy: "Your answers to this note are still being applied. Try again in a moment.",
-	conflict: "The note changed while this was being undone. Try again.",
-	missing: "The note was moved or deleted.",
-};
 
 export class ReviewAllModal extends Modal {
 	/** What the last click on a change's Undo said, for the changes that weren't undone. */
@@ -25,6 +17,7 @@ export class ReviewAllModal extends Modal {
 		private run: Run,
 		private onUndoNote: (path: string) => Promise<void>,
 		private onUndoChange: (path: string, change: AppliedChange) => Promise<ChangeUndo>,
+		private onShowChange: (path: string, change: AppliedChange) => Promise<void>,
 	) {
 		super(app);
 	}
@@ -62,20 +55,35 @@ export class ReviewAllModal extends Modal {
 			const list = group.createEl("ul", { cls: "prosefix-changes" });
 			for (const change of note.changes) {
 				const row = list.createEl("li");
-				const edit = row.createDiv({ cls: "prosefix-change" });
+				// Clicking the change shows it in the note.
+				const edit = row.createDiv({
+					cls: "prosefix-change prosefix-change-show",
+					attr: { role: "button", tabindex: "0", "aria-label": "Show this change in the note" },
+				});
+				const show = (): void => {
+					this.close();
+					void this.onShowChange(note.path, change);
+				};
+				edit.addEventListener("click", show);
+				edit.addEventListener("keydown", (event) => {
+					if (event.key !== "Enter" && event.key !== " ") return;
+					event.preventDefault();
+					show();
+				});
 				edit.createSpan({ cls: "prosefix-faint", text: `Line ${change.line}` });
-				// A punctuation or one-letter change shows with the words around it, which are the same on both sides.
-				const lead = change.lead ?? "";
-				const trail = change.trail ?? "";
-				edit.createEl("del", { text: `${lead}${change.before}${trail}` });
+				const { before, after } = changeText(change);
+				edit.createEl("del", { text: before });
 				edit.createSpan({ cls: "prosefix-faint", text: "→" });
-				edit.createEl("ins", { text: `${lead}${change.after}${trail}` });
+				edit.createEl("ins", { text: after });
 				// Runs saved before per-change undo don't know where their changes are.
 				if (change.place !== undefined && note.written !== null) {
 					const undo = edit.createEl("button", {
 						cls: "prosefix-quiet prosefix-change-undo", text: "Undo", attr: { "aria-label": "Undo this change" },
 					});
-					undo.addEventListener("click", () => {
+					// The button is inside the row, whose click shows the change.
+					undo.addEventListener("keydown", (event) => event.stopPropagation());
+					undo.addEventListener("click", (event) => {
+						event.stopPropagation();
 						undo.disabled = true;
 						void this.onUndoChange(note.path, change).then((result) => {
 							const message = NOT_UNDONE[result];
