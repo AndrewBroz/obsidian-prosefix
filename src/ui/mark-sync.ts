@@ -46,7 +46,7 @@ export class MarkSync implements MarkActions {
 			// The user typed meanwhile, so the places are for older text: find them again.
 			if (cm.state.doc.toString() !== text) return this.refreshView(view);
 			marks = found.filter(({ change }) => !change.hidden)
-				.map(({ change, span }) => ({ from: span.start, to: span.end, runId: run.id, path, change }));
+				.map(({ change, span }) => ({ from: span.start, to: span.end, runId: run.id, path, change, undone: change.undone ?? false }));
 		}
 		if (this.latest.get(cm) === id) cm.dispatch({ effects: setMarks.of(marks) });
 	}

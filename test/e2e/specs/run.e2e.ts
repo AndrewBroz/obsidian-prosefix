@@ -76,10 +76,29 @@ async function idle() {
 
 /** Runs prosefix on Drafts/ from the plugin, as the folder command does after its picker, and waits for the end. */
 async function fixDrafts() {
-	await browser.executeObsidian(async ({ app }, id) => {
-		await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts", isFolder: true });
-	}, PLUGIN_ID);
-	await browser.$(`${NEWEST} .prosefix-applied`).waitForExist();
+	await fixPath("Drafts", true);
+}
+
+/** Runs prosefix on a note or folder from the plugin, and waits until the panel has drawn the finished run. */
+async function fixPath(path: string, isFolder = false) {
+	await browser.executeObsidian(async ({ app }, id, path, isFolder) => {
+		await (app as unknown as Host).plugins.plugins[id]?.fix({ path, isFolder });
+	}, PLUGIN_ID, path, isFolder);
+	await panelShowsNewest();
+}
+
+/**
+ * Waits until the panel shows the newest run as finished. The panel draws on the frame after a change, so until then
+ * it still shows the run before, whose buttons and cards a test must not act on.
+ */
+async function panelShowsNewest() {
+	await browser.waitUntil(() => browser.executeObsidian(({ app }, id) => {
+		const run = (app as unknown as Host).plugins.plugins[id]?.controller.runs[0];
+		if (!run || run.state === "running") return false;
+		const drawn = document.querySelector(`.prosefix-panel .prosefix-runs > .prosefix-run[data-run="${run.id}"]`);
+		// A running run is drawn with its progress bar.
+		return drawn !== null && drawn.querySelector(".prosefix-bar") === null;
+	}, PLUGIN_ID), { timeoutMsg: "the panel didn't draw the finished run" });
 }
 
 /** The newest run's id, or undefined before the first run. */
@@ -87,12 +106,13 @@ async function newestId(): Promise<string | undefined> {
 	return browser.executeObsidian(({ app }, id) => (app as unknown as Host).plugins.plugins[id]?.controller.runs[0]?.id, PLUGIN_ID);
 }
 
-/** Waits until a run newer than the one with id `before` has ended. */
+/** Waits until a run newer than the one with id `before` has ended, and the panel has drawn it. */
 async function nextRunEnds(before: string | undefined) {
 	await browser.waitUntil(() => browser.executeObsidian(({ app }, id, before) => {
 		const run = (app as unknown as Host).plugins.plugins[id]?.controller.runs[0];
 		return run !== undefined && run.id !== before && run.state !== "running";
 	}, PLUGIN_ID, before), { timeoutMsg: "the run didn't end" });
+	await panelShowsNewest();
 }
 
 /** The argv of each call of the fake, as it started. The version check and the runs are among them. */
@@ -220,7 +240,7 @@ describe("Runs", function() {
 			explain: await el.$(".prosefix-card-explain").getText(),
 			options: await el.$$(".prosefix-option span:last-child").map((o) => o.getText()),
 		}));
-		// prosefix 0.3.1 builds each message from the words; the card builds its own question from them instead.
+		// prosefix builds each message from the words; the card builds its own question from them instead.
 		expect(cards.map((c) => c.question)).toEqual(["Which is right here?", "Which is right here?", "Which word fits here?"]);
 		expect(cards.map((c) => c.explain)).toEqual([
 			expect.stringContaining("Oxford style puts a comma before the last item"),
@@ -455,9 +475,7 @@ describe("Runs", function() {
 
 		/** Fixes Undo/late.md and opens Review all. */
 		async function reviewLate() {
-			await browser.executeObsidian(async ({ app }, id) => {
-				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Undo/late.md", isFolder: false });
-			}, PLUGIN_ID);
+			await fixPath("Undo/late.md");
 			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("7 changes applied"));
 			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
 			await browser.$(MODAL).waitForExist();
@@ -550,9 +568,7 @@ describe("Runs", function() {
 
 		/** Fixes Undo/late.md and opens it in live preview. */
 		async function fixAndOpenLate() {
-			await browser.executeObsidian(async ({ app }, id) => {
-				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Undo/late.md", isFolder: false });
-			}, PLUGIN_ID);
+			await fixPath("Undo/late.md");
 			await openNote("Undo/late.md");
 		}
 
@@ -618,9 +634,7 @@ describe("Runs", function() {
 		});
 
 		it("clicking a change in Review all shows it in the note", async function() {
-			await browser.executeObsidian(async ({ app }, id) => {
-				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Undo/late.md", isFolder: false });
-			}, PLUGIN_ID);
+			await fixPath("Undo/late.md");
 			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
 			await (await byText(".prosefix-review-modal .prosefix-change-show", "late and")).click();
 			await browser.$(".modal.prosefix-review-modal").waitForExist({ reverse: true });
