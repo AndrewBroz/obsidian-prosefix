@@ -33,6 +33,19 @@ export interface AppliedChange extends Change {
 
 export type NoteStatus = "changed" | "unchanged" | "skipped" | "error" | "conflict";
 
+/**
+ * Something prosefix flagged and didn't change, with where it is (flags.ts). `place` is the span of `quote` in the
+ * note as prosefix flagged it, or as the plugin last moved it. Runs saved before have neither.
+ */
+export interface Flag extends ReviewItem {
+	place?: Span;
+	quote?: string;
+	/** Up to 30 characters before `quote`, which tell it apart from the same words elsewhere. */
+	lead?: string;
+	/** True once the user hid its mark. It stays listed in the panel. */
+	hidden?: boolean;
+}
+
 export interface NoteState {
 	/** The vault path. */
 	path: string;
@@ -48,7 +61,8 @@ export interface NoteState {
 	 */
 	answered?: string[];
 	questions: ReviewItem[];
-	notes: ReviewItem[];
+	/** The flags: review items without options, which prosefix raised without changing anything. */
+	notes: Flag[];
 	/** Indexes into `notes`. */
 	dismissed: number[];
 	/** The note as last written or read, while it has questions; empty otherwise. Questions' offsets point into it. */

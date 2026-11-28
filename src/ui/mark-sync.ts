@@ -5,7 +5,7 @@ import type { ChangeUndo, RunController } from "../runs/controller";
 import type { NoteState, Run } from "../runs/model";
 import { editorView } from "./highlight";
 import { NOT_UNDONE } from "./labels";
-import { setMarks, type ChangeMark, type MarkActions } from "./marks";
+import { setMarks, type ChangeMark, type FlagMark, type Mark, type MarkActions } from "./marks";
 
 /** The newest run that holds the note. Its marks are the only ones shown, even when it has no changes left. */
 export function newestRunOf(runs: Run[], path: string): Run | undefined {
@@ -37,7 +37,7 @@ export class MarkSync implements MarkActions {
 		const cm = editorView(view);
 		const id = ++this.counter;
 		this.latest.set(cm, id);
-		let marks: ChangeMark[] = [];
+		let marks: Mark[] = [];
 		const run = path === undefined || !this.enabled() ? undefined : newestRunOf(this.controller.runs, path);
 		if (run && path !== undefined) {
 			const text = cm.state.doc.toString();
@@ -45,8 +45,12 @@ export class MarkSync implements MarkActions {
 			if (this.latest.get(cm) !== id) return;
 			// The user typed meanwhile, so the places are for older text: find them again.
 			if (cm.state.doc.toString() !== text) return this.refreshView(view);
-			marks = found.filter(({ change }) => !change.hidden)
-				.map(({ change, span }) => ({ from: span.start, to: span.end, runId: run.id, path, change, undone: change.undone ?? false }));
+			const changes = found.filter(({ change }) => !change.hidden).map(({ change, span }): Mark => ({
+				kind: "change", from: span.start, to: span.end, runId: run.id, path, change, undone: change.undone ?? false,
+			}));
+			const flags = this.controller.flagsIn(run.id, path, text).filter(({ flag }) => !flag.hidden)
+				.map(({ flag, index, span }): Mark => ({ kind: "flag", from: span.start, to: span.end, runId: run.id, path, index, flag }));
+			marks = [...changes, ...flags];
 		}
 		if (this.latest.get(cm) === id) cm.dispatch({ effects: setMarks.of(marks) });
 	}
@@ -59,23 +63,34 @@ export class MarkSync implements MarkActions {
 		void this.controller.redoChange(mark.runId, mark.path, mark.change).then(say);
 	}
 
-	hide(mark: ChangeMark): void {
-		this.controller.hideMarks(mark.runId, mark.path, [mark.change]);
+	dismiss(mark: FlagMark): void {
+		this.controller.dismissNote(mark.runId, mark.path, mark.index);
 	}
 
-	hideAll(mark: ChangeMark): void {
+	hide(mark: Mark): void {
+		if (mark.kind === "change") this.controller.hideMarks(mark.runId, mark.path, [mark.change]);
+		else this.controller.hideMarks(mark.runId, mark.path, [], [mark.flag]);
+	}
+
+	hideAll(mark: Mark): void {
 		const run = this.controller.runs.find((r) => r.id === mark.runId);
 		const note = run?.notes.find((n) => n.path === mark.path);
 		if (run && note) this.hideNote(run, note);
 	}
 
-	/** Whether the note shows this run's marks: the setting is on, the run is the note's newest, and some aren't hidden. */
-	canHide(run: Run, note: NoteState): boolean {
-		return this.enabled() && newestRunOf(this.controller.runs, note.path) === run && note.changes.some((c) => !c.hidden);
+	/**
+	 * Whether the run's marks in the note show ("shown", when any does) or are all hidden ("hidden"). Null when the
+	 * note has none to show: the setting is off, a newer run holds the note, or it has no changes or open flags.
+	 */
+	marksState(run: Run, note: NoteState): "shown" | "hidden" | null {
+		if (!this.enabled() || newestRunOf(this.controller.runs, note.path) !== run) return null;
+		const marked = [...note.changes, ...note.notes.filter((_, i) => !note.dismissed.includes(i))];
+		if (marked.length === 0) return null;
+		return marked.some((m) => !m.hidden) ? "shown" : "hidden";
 	}
 
-	/** Hides all the marks of the run's changes in the note. */
-	hideNote(run: Run, note: NoteState): void {
-		this.controller.hideMarks(run.id, note.path, note.changes);
+	/** Hides all the marks of the run's changes and flags in the note, or with `hidden` false, shows them all again. */
+	hideNote(run: Run, note: NoteState, hidden = true): void {
+		this.controller.hideMarks(run.id, note.path, note.changes, note.notes, hidden);
 	}
 }

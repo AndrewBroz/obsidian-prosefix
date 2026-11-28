@@ -5,9 +5,9 @@ import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
-import { appliedCount, lazyTarget, modelFailure, openQuestions, undoneCount, type AppliedChange, type NoteState, type Run } from "../runs/model";
+import { appliedCount, lazyTarget, modelFailure, openQuestions, undoneCount, type AppliedChange, type Flag, type NoteState, type Run } from "../runs/model";
 import { MAX_KEYED, NO_ANSWER_REASONS, renderCard } from "./card";
-import { appliedSummary, changeText, count, HIDE_NOTE_MARKS, NOT_FORGOTTEN, noteLabel, scopeLabel, UNDONE } from "./labels";
+import { appliedSummary, changeText, count, doneLine, FLAGS_HINT, FLAGS_TITLE, HIDE_NOTE_MARKS, NOT_FORGOTTEN, noteLabel, scopeLabel, SHOW_NOTE_MARKS, UNDONE } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -243,8 +243,8 @@ export class ProsefixView extends ItemView {
 		for (const note of shown) this.renderNote(el, run, note);
 
 		if (run.state === "done" && openQuestions(run).length === 0) {
-			const all = appliedCount(run) > 0 ? "No questions. All changes applied." : "No questions.";
-			el.createDiv({ cls: "prosefix-empty", text: all });
+			const flags = run.notes.reduce((sum, n) => sum + n.notes.filter((_, i) => !n.dismissed.includes(i)).length, 0);
+			el.createDiv({ cls: "prosefix-empty", text: doneLine(appliedCount(run), flags) });
 		}
 	}
 
@@ -314,11 +314,13 @@ export class ProsefixView extends ItemView {
 		}
 	}
 
-	/** The button that hides the run's marks in a note, like the one on a mark's popover. */
+	/** The button that hides the run's marks in a note, like the one on a mark's popover, or shows them again. */
 	private hideButton(el: HTMLElement, run: Run, note: NoteState): void {
-		if (run.state === "running" || !this.plugin.marks.canHide(run, note)) return;
-		el.createEl("button", { cls: "prosefix-quiet", text: HIDE_NOTE_MARKS })
-			.addEventListener("click", () => this.plugin.marks.hideNote(run, note));
+		const state = run.state === "running" ? null : this.plugin.marks.marksState(run, note);
+		if (!state) return;
+		const shown = state === "shown";
+		el.createEl("button", { cls: "prosefix-quiet", text: shown ? HIDE_NOTE_MARKS : SHOW_NOTE_MARKS })
+			.addEventListener("click", () => this.plugin.marks.hideNote(run, note, shown));
 	}
 
 	private renderNote(el: HTMLElement, run: Run, note: NoteState): void {
@@ -366,14 +368,30 @@ export class ProsefixView extends ItemView {
 
 		const open = note.notes.flatMap((item, index) => (note.dismissed.includes(index) ? [] : [{ item, index }]));
 		if (open.length === 0) return;
-		const details = this.fold(group, `notes:${run.id}|${note.path}`, "prosefix-notes", false);
-		details.createEl("summary", { text: `Notes (${open.length})` });
+		// Open at first: flags are easy to miss, and only the panel lists them all.
+		const details = this.fold(group, `notes:${run.id}|${note.path}`, "prosefix-notes", true);
+		details.createEl("summary", { text: `${FLAGS_TITLE} (${open.length})` });
+		details.createDiv({ cls: "prosefix-faint prosefix-notes-hint", text: FLAGS_HINT });
 		for (const { item, index } of open) {
-			const row = details.createDiv({ cls: "prosefix-notes-row" });
+			// Clicking the flag shows its words in the note.
+			const row = details.createDiv({
+				cls: "prosefix-notes-row prosefix-flag-show",
+				attr: { role: "button", tabindex: "0", "aria-label": "Show this flag in the note" },
+			});
 			row.createSpan({ cls: "prosefix-faint", text: `Line ${item.line}` });
 			row.createSpan({ cls: "prosefix-notes-text", text: item.message });
+			const show = (): void => void this.showFlag(run, note.path, item);
+			row.addEventListener("click", show);
+			row.addEventListener("keydown", (event) => {
+				if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) return;
+				event.preventDefault();
+				show();
+			});
 			row.createEl("button", { cls: "prosefix-quiet prosefix-dismiss", text: "×", attr: { "aria-label": "Dismiss" } })
-				.addEventListener("click", () => this.plugin.controller.dismissNote(run.id, note.path, index));
+				.addEventListener("click", (event) => {
+					event.stopPropagation();
+					this.plugin.controller.dismissNote(run.id, note.path, index);
+				});
 		}
 	}
 
@@ -491,21 +509,41 @@ export class ProsefixView extends ItemView {
 		this.plugin.openModal(new EditChoiceModal(this.app, words, (text) => this.answer(id, { text })));
 	}
 
-	/**
-	 * Shows the note, in the tab that already has it if there is one. With a span, it marks the span when the editor
-	 * still holds its text there. The panel keeps the keyboard.
-	 */
+	/** Opens the note in editing view, which can mark text. Null when the note is gone. */
+	private async openEditing(path: string): Promise<MarkdownView | null> {
+		const view = await this.openNote(path);
+		if (!(view instanceof MarkdownView)) return null;
+		if (view.getMode() !== "source") {
+			const state = view.leaf.getViewState();
+			await view.leaf.setViewState({ ...state, state: { ...state.state, mode: "source" } });
+		}
+		return view;
+	}
+
+	/** Opens the note in editing view and marks the words a flag is about. */
+	private async showFlag(run: Run, path: string, flag: Flag): Promise<void> {
+		const view = await this.openEditing(path);
+		if (!view) return;
+		const found = this.plugin.controller.flagsIn(run.id, path, editorView(view).state.doc.toString())
+			.find((f) => f.flag === flag);
+		if (!found) {
+			// Runs saved before flags had places have no place to show.
+			new Notice(flag.place
+				? "This part of the note has changed since the run, so the flag can't be shown."
+				: "This flag is from an older run, so it can't be shown in the note.");
+			return;
+		}
+		highlightRange(view, found.span.start, found.span.end);
+		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+	}
+
 	/**
 	 * Opens the note in editing view and marks the change there, with the words around a punctuation or one-letter
 	 * change, so a lone mark or a deletion can be seen.
 	 */
 	private async showChange(run: Run, path: string, change: AppliedChange): Promise<void> {
-		const view = await this.openNote(path);
-		if (!(view instanceof MarkdownView)) return;
-		if (view.getMode() !== "source") {
-			const state = view.leaf.getViewState();
-			await view.leaf.setViewState({ ...state, state: { ...state.state, mode: "source" } });
-		}
+		const view = await this.openEditing(path);
+		if (!view) return;
 		const doc = editorView(view).state.doc;
 		const found = (await this.plugin.controller.changesIn(run.id, path, doc.toString())).find((c) => c.change === change);
 		if (!found) {
@@ -523,7 +561,11 @@ export class ProsefixView extends ItemView {
 		this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
 	}
 
-	/** Opens the note, or shows it where it is open. Returns its view, or null when the note is gone. */
+	/**
+	 * Opens the note, or shows it where it is open, in the tab that already has it if there is one. With a span, it
+	 * marks the span when the editor still holds its text there. The panel keeps the keyboard. Returns the note's
+	 * view, or null when the note is gone.
+	 */
 	private async openNote(path: string, span?: { start: number; end: number; text: string }): Promise<MarkdownView | null> {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) {
