@@ -2,10 +2,10 @@ import { browser, expect } from "@wdio/globals";
 import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { after, afterEach, before, beforeEach, describe, it } from "mocha";
+import { after, afterEach, before, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, clearNotices, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, setLocal, settle, useFakeProsefix,
+	byText, captureConsole, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, setLocal, settle, useFakeProsefix,
 } from "../helpers";
 
 // The guided setup in the panel and the status in settings, against the fake prosefix. Each test sets up the
@@ -114,10 +114,6 @@ describe("Setup", function() {
 			if (saved.path === undefined) delete process.env.PATH;
 			else process.env.PATH = saved.path;
 		}, saved);
-	});
-
-	beforeEach(async function() {
-		await clearNotices();
 	});
 
 	afterEach(async function() {

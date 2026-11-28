@@ -53,6 +53,15 @@ export const config: WebdriverIO.Config = {
 	services: ["obsidian"],
 	reporters: ["obsidian"],
 
+	// A notice stays about 5 s and sits over the panel's top right, so one left by an earlier test could take a later
+	// test's click. Every test starts without notices. Globals aren't injected, so the hook imports the browser.
+	beforeTest: async () => {
+		const { browser } = await import("@wdio/globals");
+		await browser.execute(() => {
+			for (const notice of document.querySelectorAll(".notice")) notice.remove();
+		});
+	},
+
 	mochaOpts: {
 		ui: "bdd",
 		timeout: 60 * 1000,
