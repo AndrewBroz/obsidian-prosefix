@@ -423,13 +423,13 @@ export class RunController {
 				const stdinText = io.openEditorText(note.path);
 				const file = stdinText === null ? await io.read(note.path).catch(() => null) : null;
 				// prosefix places an answer by its offsets in the text it re-runs on: the editor's text when the note is
-				// open, which holds "\n" where the question's text may hold "\r\n", or else the file, which may hold
-				// "\r\n" where a question from an editor's text holds "\n".
+				// open, or else the file. Either may differ from the question's text in "\r\n" against "\n". The offset
+				// goes to editor positions, then into that text, past each "\r\n" in it.
+				const input = stdinText ?? file;
 				const place = (text: string, offset: number | undefined): number | undefined => {
 					if (offset === undefined) return undefined;
-					if (stdinText !== null) return editorOffset(text, offset);
-					if (file !== null && !text.includes("\r") && file.includes("\r\n")) return fileOffset(file, offset);
-					return offset;
+					const position = editorOffset(text, offset);
+					return input?.includes("\r\n") ? fileOffset(input, position) : position;
 				};
 				const placed = batch.items.map(({ item, text }) => ({ start: place(text, item.start), end: place(text, item.end) }));
 				await prosefix.decide(batch.items.map(({ answer, item, word }, i) => ({
@@ -441,15 +441,15 @@ export class RunController {
 					(line) => lines.push(line),
 					{ stdin: stdinText ?? undefined, signal: this.unload.signal, timeoutMs: this.rerunTimeoutMs },
 				);
-				return { line: lines[0], stdinText, placed };
+				return { line: lines[0], stdinText, placed, input };
 			});
 			this.cacheWork = work.catch(() => undefined);
-			const { line, stdinText, placed } = await work;
+			const { line, stdinText, placed, input } = await work;
 			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
 			unpend();
 			await this.checkEdited(note, line, stdinText);
 			await this.applyTo(run, note, line, stdinText, true);
-			this.checkApplied(note, batch, line, placed);
+			this.checkApplied(note, batch, line, placed, input);
 		} catch (e) {
 			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
 			// were answered may have moved their words; such a question is dropped, as its next answer would send the
@@ -499,10 +499,11 @@ export class RunController {
 	 * - An answer whose question comes back open was dropped: the same key, or a question with the same word and
 	 *   options at the answer's place in the output (answeredPlace). Another question on the same words elsewhere
 	 *   doesn't count.
-	 * The details list only the dropped answers. `placed` holds each answer's offsets in the text prosefix re-ran on.
+	 * The details list only the dropped answers. `placed` holds each answer's offsets in `input`, the text prosefix
+	 * re-ran on. An answer whose word isn't at those offsets has no place, as in prosefix.
 	 */
 	private checkApplied(
-		note: NoteState, batch: Batch, line: FileLine, placed: Array<{ start?: number; end?: number }>,
+		note: NoteState, batch: Batch, line: FileLine, placed: Array<{ start?: number; end?: number }>, input: string | null,
 	): void {
 		if (note.status === "conflict" || note.status === "error") return;
 		const choiceText = (choice: Choice): string => (typeof choice === "string" ? choice : choice.text);
@@ -513,7 +514,8 @@ export class RunController {
 		const reopened = (i: number): boolean => {
 			const { answer, item, word } = batch.items[i] ?? {};
 			const { start, end } = placed[i] ?? {};
-			const place = start === undefined || end === undefined ? null : answeredPlace(start, end, line.changes ?? []);
+			const known = start !== undefined && end !== undefined && input?.slice(start, end) === word;
+			const place = known ? answeredPlace(start, end, line.changes ?? []) : null;
 			return note.questions.some((q) => q.key === answer?.key || (place !== null && q.start !== undefined &&
 				q.end !== undefined && q.start < place.end && place.start < q.end &&
 				JSON.stringify(q.options) === JSON.stringify(item?.options) && note.text.slice(q.start, q.end) === word));

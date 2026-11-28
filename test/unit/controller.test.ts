@@ -346,6 +346,58 @@ describe("RunController", () => {
 		expect(decided(state).map((d) => crlf.slice(d.start, d.end))).toEqual(["license"]);
 	});
 
+	it("gives an answer no place when its word has moved, as prosefix does", async () => {
+		const io = new MemoryIO(tempDir());
+		const text = "a license b license.\n";
+		const typed = `xxxx${text}`;
+		const q = (start: number, key: string) => ({
+			pass: "stylefix", line: 1, kind: "undecided", check: "ambiguous", message: "licence or license?",
+			start, end: start + 7, options: ["licence", "license"], key,
+		});
+		const file = (input: string, output: string, review: unknown[], changes: unknown[]) => JSON.stringify({
+			type: "file", path: io.fullPath(ESSAY), status: input === output ? "unchanged" : "changed", reason: "",
+			input_sha256: sha256(input), settings: {}, changes, review, output,
+		});
+		const summary = JSON.stringify({ type: "summary", schema: 1, prosefix: "0.3.1", endpoint: null, skipped: [] });
+		// The first run asks about both words. The re-run reads the text with "xxxx" typed in front, applies the
+		// answer to the second word, and asks about the first again, now at 6.
+		const after = `xxxxa license b licence.\n`;
+		const change = { id: "u1", pass: "adjudicate", check: "decision", start: 16, end: 23, line: 1, before: "license",
+			after: "licence", reason: "", decided_by: "user", confidence: 1, depends_on: [] };
+		const exe = script([
+			`case "$*" in`,
+			`*--decide*) cat > /dev/null; echo '{"written":1,"caches":[]}' ;;`,
+			`*cached*) cat > /dev/null; printf '%s\\n' '${file(typed, after, [q(6, "k1-moved")], [change])}' '${summary}' ;;`,
+			`*) cat > /dev/null; printf '%s\\n' '${file(text, text, [q(2, "k1"), q(12, "k2")], [])}' '${summary}' ;;`,
+			"esac",
+		].join("\n"));
+		const { ctl } = setup({ io, prosefix: () => Promise.resolve(new Prosefix(exe, process.env)) });
+		io.set(ESSAY, text);
+		io.editors.set(ESSAY, text);
+		const run = await ctl.start({ path: ESSAY, isFolder: false }, opts);
+		ctl.answer(run.id, { note: ESSAY, key: "k2", choice: "licence" });
+		// Typed before the answer goes out, so the answer's offsets no longer hold its word.
+		io.editors.set(ESSAY, typed);
+		await ctl.flush();
+		expect(io.editors.get(ESSAY)).toBe(after);
+		// Followed from offsets that hold other words, the place would take in the first question.
+		expect(note(run, ESSAY).status).toBe("changed");
+	});
+
+	it("places an answer from CRLF question text in a file that is now LF", async () => {
+		const { io, state, ctl } = setup();
+		const path = "CRLF/crlf.md";
+		io.set(path, fixture("crlf").original ?? "");
+		const run = await ctl.start({ path: "CRLF", isFolder: true }, opts);
+		const q = question(run, path, "licence");
+		// Saved with "\n" line endings since, as Obsidian does after any edit.
+		const lf = editorLineEnds(io.notes.get(path) ?? "");
+		io.set(path, lf);
+		ctl.answer(run.id, { note: path, key: q.key ?? "", choice: "KEEP" });
+		await ctl.flush();
+		expect(decided(state).map((d) => lf.slice(d.start, d.end))).toEqual(["license"]);
+	});
+
 	it("trusts an applied answer that prosefix merged with a later change", async () => {
 		const { io, ctl } = setup({ env: { FAKE_PROSEFIX_DECIDED_BY: "typos" } });
 		const run = await ctl.start({ path: "Drafts", isFolder: true }, opts);
