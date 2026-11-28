@@ -5,9 +5,9 @@ import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
-import { appliedCount, lazyTarget, modelFailure, openQuestions, type AppliedChange, type NoteState, type Run } from "../runs/model";
+import { appliedCount, lazyTarget, modelFailure, openQuestions, undoneCount, type AppliedChange, type NoteState, type Run } from "../runs/model";
 import { MAX_KEYED, NO_ANSWER_REASONS, renderCard } from "./card";
-import { appliedSummary, changeText, count, noteLabel, scopeLabel, UNDONE } from "./labels";
+import { appliedSummary, changeText, count, NOT_FORGOTTEN, noteLabel, scopeLabel, UNDONE } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -271,18 +271,23 @@ export class ProsefixView extends ItemView {
 			el.createDiv({ cls: "prosefix-faint", text: `Cancelled${after}.` });
 		}
 		const applied = appliedCount(run);
+		const undone = undoneCount(run);
 		const summary = appliedSummary(run);
 		if (summary) {
 			const line = el.createDiv({ cls: "prosefix-applied" });
-			if (summary !== UNDONE) line.createSpan({ cls: "prosefix-check", text: "✓ " });
+			// A run whose changes were all undone claims nothing, like one undone as a whole.
+			if (summary !== UNDONE && (applied > 0 || undone === 0)) line.createSpan({ cls: "prosefix-check", text: "✓ " });
 			line.appendText(summary);
 		}
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
-		if (applied > 0) {
+		// Undone changes are listed too, so they can be redone.
+		if (applied > 0 || undone > 0) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
 				this.plugin.openModal(new ReviewAllModal(
 					this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path)),
-					(path, change) => this.plugin.controller.undoChange(run.id, path, change),
+					(path, change) => change.undone
+						? this.plugin.controller.redoChange(run.id, path, change)
+						: this.plugin.controller.undoChange(run.id, path, change),
 					(path, change) => this.showChange(run, path, change),
 				));
 			});
@@ -550,8 +555,9 @@ export class ProsefixView extends ItemView {
 
 	private async undoRun(run: Run): Promise<void> {
 		const { controller } = this.plugin;
-		const { restored, conflicts } = await controller.undoRun(run.id);
+		const { restored, conflicts, forgotten } = await controller.undoRun(run.id);
 		if (restored.length > 0) new Notice(`Restored ${count(restored.length, "note", "notes")}.`);
+		if (!forgotten) new Notice(NOT_FORGOTTEN);
 		if (conflicts.length === 0) {
 			if (restored.length === 0) new Notice("Nothing to undo.");
 			return;
@@ -560,13 +566,15 @@ export class ProsefixView extends ItemView {
 		if (!force) return;
 		const again = await controller.undoRun(run.id, conflicts);
 		if (again.restored.length > 0) new Notice(`Restored ${count(again.restored.length, "note", "notes")}.`);
+		if (!again.forgotten) new Notice(NOT_FORGOTTEN);
 	}
 
 	private async undoNote(run: Run, path: string): Promise<void> {
 		const { controller } = this.plugin;
 		let result = await controller.undoNote(run.id, path);
 		if (result === "conflict" && (await this.askForce([path]))) result = await controller.undoNote(run.id, path, true);
-		if (result === "restored") new Notice(`Restored ${noteLabel(run, path)}.`);
+		if (result === "restored" || result === "unforgotten") new Notice(`Restored ${noteLabel(run, path)}.`);
+		if (result === "unforgotten") new Notice(NOT_FORGOTTEN);
 	}
 
 	/** Lists the notes edited since the run. True when the user chose to restore them anyway. */

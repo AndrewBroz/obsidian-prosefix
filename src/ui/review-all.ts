@@ -3,7 +3,7 @@
 import { type App, Modal } from "obsidian";
 import type { ChangeUndo } from "../runs/controller";
 import type { AppliedChange, Run } from "../runs/model";
-import { changeText, count, NOT_UNDONE, noteLabel, scopeLabel } from "./labels";
+import { changeText, count, NOT_KEPT, NOT_UNDONE, noteLabel, scopeLabel } from "./labels";
 
 /** prosefix marks changes that came from the user's answers with this `decided_by`. */
 const BY_USER = "user";
@@ -16,7 +16,8 @@ export class ReviewAllModal extends Modal {
 		app: App,
 		private run: Run,
 		private onUndoNote: (path: string) => Promise<void>,
-		private onUndoChange: (path: string, change: AppliedChange) => Promise<ChangeUndo>,
+		/** Undoes the change, or redoes it when it is undone. */
+		private onFlipChange: (path: string, change: AppliedChange) => Promise<ChangeUndo>,
 		private onShowChange: (path: string, change: AppliedChange) => Promise<void>,
 	) {
 		super(app);
@@ -44,7 +45,9 @@ export class ReviewAllModal extends Modal {
 			const group = el.createDiv({ cls: "prosefix-review-note" });
 			const head = group.createDiv({ cls: "prosefix-note-head" });
 			head.createDiv({ cls: "prosefix-note-name", text: noteLabel(this.run, note.path) });
-			head.createSpan({ cls: "prosefix-faint", text: count(note.changes.length, "change", "changes") });
+			const undone = note.changes.filter((c) => c.undone).length;
+			const applied = count(note.changes.length - undone, "change", "changes");
+			head.createSpan({ cls: "prosefix-faint", text: undone > 0 ? `${applied}, ${undone.toLocaleString()} undone` : applied });
 			if (note.hasSnapshot && note.written !== null) {
 				const undo = head.createEl("button", { cls: "prosefix-quiet", text: "Undo this note" });
 				undo.addEventListener("click", () => {
@@ -54,7 +57,7 @@ export class ReviewAllModal extends Modal {
 			}
 			const list = group.createEl("ul", { cls: "prosefix-changes" });
 			for (const change of note.changes) {
-				const row = list.createEl("li");
+				const row = list.createEl("li", { cls: change.undone ? "prosefix-change-undone" : "" });
 				// Clicking the change shows it in the note.
 				const edit = row.createDiv({
 					cls: "prosefix-change prosefix-change-show",
@@ -77,23 +80,28 @@ export class ReviewAllModal extends Modal {
 				edit.createEl("ins", { text: after });
 				// Runs saved before per-change undo don't know where their changes are.
 				if (change.place !== undefined && note.written !== null) {
+					const redo = change.undone ?? false;
 					const undo = edit.createEl("button", {
-						cls: "prosefix-quiet prosefix-change-undo", text: "Undo", attr: { "aria-label": "Undo this change" },
+						cls: "prosefix-quiet prosefix-change-undo", text: redo ? "Redo" : "Undo",
+						attr: { "aria-label": redo ? "Make this change again" : "Undo this change" },
 					});
 					// The button is inside the row, whose click shows the change.
 					undo.addEventListener("keydown", (event) => event.stopPropagation());
 					undo.addEventListener("click", (event) => {
 						event.stopPropagation();
 						undo.disabled = true;
-						void this.onUndoChange(note.path, change).then((result) => {
+						this.said.delete(change);
+						void this.onFlipChange(note.path, change).then((result) => {
 							const message = NOT_UNDONE[result];
 							if (message) this.said.set(change, message);
 						}).finally(() => this.render());
 					});
 				}
 				const why = row.createDiv({ cls: "prosefix-faint" });
+				if (change.undone) why.createSpan({ cls: "prosefix-tag", text: "Undone" });
 				if (change.decided_by === BY_USER) why.createSpan({ cls: "prosefix-tag", text: "Your answer" });
 				if (change.reason) why.appendText(change.reason);
+				if (change.undone && !change.keep) row.createDiv({ cls: "prosefix-change-said", text: NOT_KEPT });
 				const said = this.said.get(change);
 				if (said) row.createDiv({ cls: "prosefix-change-said", text: said });
 			}

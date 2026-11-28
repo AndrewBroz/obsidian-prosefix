@@ -5,10 +5,10 @@ import type { DataAdapter } from "obsidian";
 import { describe, expect, it } from "vitest";
 import type { RunOptions } from "../../src/prosefix/args";
 import { PLAIN_MESSAGES, Prosefix, ProsefixError } from "../../src/prosefix/cli";
-import type { Decision, ReviewItem } from "../../src/prosefix/contract";
+import type { Answer, Decision, ReviewItem } from "../../src/prosefix/contract";
 import { ANSWER_NOT_APPLIED, QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
-import { appliedCount, openQuestions } from "../../src/runs/model";
+import { appliedCount, openQuestions, undoneCount } from "../../src/runs/model";
 import type { NoteIO } from "../../src/runs/notes-io";
 import { RunStore } from "../../src/runs/store";
 import { editorHolds, editorLineEnds, sha256 } from "../../src/text";
@@ -77,6 +77,11 @@ class MemoryIO implements NoteIO {
 		return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel.split(sep).join("/");
 	}
 
+	/** The editor's text is the note's text here, so there is nothing to save. */
+	save(): Promise<void> {
+		return Promise.resolve();
+	}
+
 	openEditorText(path: string): string | null {
 		return this.editors.get(path) ?? null;
 	}
@@ -139,9 +144,15 @@ function calls(state: string): Array<{ argv: string[]; stdin: string }> {
 		.map((l) => JSON.parse(l) as { argv: string[]; stdin: string });
 }
 
-function decided(state: string): Decision[] {
+/** Every decision the fake was sent. */
+function decisions(state: string): Decision[] {
 	return calls(state).filter((c) => c.argv.includes("--decide"))
 		.flatMap((c) => (JSON.parse(c.stdin) as { decisions: Decision[] }).decisions);
+}
+
+/** The answers the fake was sent. */
+function decided(state: string): Answer[] {
+	return decisions(state).filter((d): d is Answer => "key" in d);
 }
 
 function wait(ms: number): Promise<void> {
@@ -531,11 +542,11 @@ describe("RunController", () => {
 		const edited = `${io.notes.get(ESSAY) ?? ""}One more line.\n`;
 		io.set(ESSAY, edited);
 
-		expect(await ctl.undoRun(run.id)).toEqual({ restored: [NOTES], conflicts: [ESSAY] });
+		expect(await ctl.undoRun(run.id)).toEqual({ restored: [NOTES], conflicts: [ESSAY], forgotten: true });
 		expect(io.notes.get(ESSAY)).toBe(edited);
 		expect(note(run, ESSAY).written).not.toBeNull();
 
-		expect(await ctl.undoRun(run.id, [ESSAY])).toEqual({ restored: [ESSAY], conflicts: [] });
+		expect(await ctl.undoRun(run.id, [ESSAY])).toEqual({ restored: [ESSAY], conflicts: [], forgotten: true });
 		expect(io.notes.get(ESSAY)).toBe(fixture("essay").original);
 	});
 
@@ -559,9 +570,9 @@ describe("RunController", () => {
 		expect(afterReRun).toContain("needed a licence for");
 		expect(note(run, ESSAY).editedSinceWrite).toBe(true);
 
-		expect(await ctl.undoRun(run.id)).toEqual({ restored: [NOTES], conflicts: [ESSAY] });
+		expect(await ctl.undoRun(run.id)).toEqual({ restored: [NOTES], conflicts: [ESSAY], forgotten: true });
 		expect(io.notes.get(ESSAY)).toBe(afterReRun);
-		expect(await ctl.undoRun(run.id, [ESSAY])).toEqual({ restored: [ESSAY], conflicts: [] });
+		expect(await ctl.undoRun(run.id, [ESSAY])).toEqual({ restored: [ESSAY], conflicts: [], forgotten: true });
 		expect(io.notes.get(ESSAY)).toBe(fixture("essay").original);
 		expect(note(run, ESSAY).editedSinceWrite).toBe(false);
 	});
@@ -906,15 +917,13 @@ describe("undoing one change", () => {
 		expect(io.editors.get(LATE)).toBe(fixture("late").output?.replace("late and", "late, and"));
 	});
 
-	it("marks the note restored once every change is undone", async () => {
+	it("keeps every change listed as undone, back to the original text", async () => {
 		const { io, ctl, run } = await lateRun();
-		// The question is answered first: an open question keeps the note in the run.
-		const practise = question(run, LATE, "practise");
-		ctl.answer(run.id, { note: LATE, key: practise.key ?? "", choice: "KEEP" });
-		await ctl.flush();
 		for (const change of [...note(run, LATE).changes]) expect(await ctl.undoChange(run.id, LATE, change)).toBe("undone");
 		expect(io.notes.get(LATE)).toBe(fixture("late").original);
-		expect(note(run, LATE)).toMatchObject({ status: "unchanged", reason: "Restored.", written: null, changes: [] });
+		expect(note(run, LATE).changes.every((c) => c.undone)).toBe(true);
+		expect(appliedCount(run)).toBe(0);
+		expect(undoneCount(run)).toBe(7);
 	});
 
 	it("leaves a change the user edited since, and says so", async () => {
@@ -979,5 +988,90 @@ describe("finding changes in the note", () => {
 		ctl.hideMarks(run.id, ESSAY, [first]);
 		expect(note(run, ESSAY).changes.map((c) => c.hidden ?? false)).toEqual([true, false]);
 		expect(appliedCount(run)).toBe(2);
+	});
+});
+
+describe("decisions prosefix remembers", () => {
+	const LATE = "Drafts/late.md";
+
+	async function lateRun(env: Record<string, string> = {}): Promise<Setup & { run: Run }> {
+		const s = setup({ env });
+		s.io.set(LATE, fixture("late").original ?? "");
+		const run = await s.ctl.start({ path: LATE, isFolder: false }, opts);
+		return { ...s, run };
+	}
+
+	function change(run: Run, after: string): Run["notes"][number]["changes"][number] {
+		const found = note(run, LATE).changes.find((c) => c.after === after);
+		if (!found) throw new Error(`no change to ${after}`);
+		return found;
+	}
+
+	/** The keys of the fake's cache for the note. */
+	function cached(state: string, io: MemoryIO): string[] {
+		const file = join(state, "cache.json");
+		if (!existsSync(file)) return [];
+		const cache = JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, unknown>>;
+		return Object.keys(cache[io.fullPath(LATE)] ?? {});
+	}
+
+	async function answerPractise(ctl: RunController, run: Run, choice = "practice"): Promise<string> {
+		const practise = question(run, LATE, "practise");
+		ctl.answer(run.id, { note: LATE, key: practise.key ?? "", choice });
+		await ctl.flush();
+		return practise.key ?? "";
+	}
+
+	it("keeps an undone change's text, so answering a question doesn't bring it back", async () => {
+		const { io, ctl, run, state } = await lateRun();
+		const awake = change(run, "awake");
+		expect(await ctl.undoChange(run.id, LATE, awake)).toBe("undone");
+		const text = io.notes.get(LATE) ?? "";
+		const at = text.indexOf("awke");
+		expect(decisions(state).at(-1)).toEqual({
+			path: io.fullPath(LATE), keep: { check: awake.check, before: "awke", after: "awake", start: at, end: at + 4 },
+		});
+		expect(awake.keep).toMatch(/^keep-/);
+		await answerPractise(ctl, run);
+		expect(io.notes.get(LATE)).toBe(fixture("late").output?.replace("awake", "awke").replace("practise", "practice"));
+		// Still listed, still undone, and still found in the note.
+		expect(awake).toMatchObject({ undone: true });
+		expect(await ctl.redoChange(run.id, LATE, awake)).toBe("redone");
+		expect(io.notes.get(LATE)).toContain("very awake.");
+	});
+
+	it("redo makes the change again and forgets the keep", async () => {
+		const { io, ctl, run, state } = await lateRun();
+		const dash = change(run, "–");
+		await ctl.undoChange(run.id, LATE, dash);
+		const key = dash.keep;
+		expect(await ctl.redoChange(run.id, LATE, dash)).toBe("redone");
+		expect(io.notes.get(LATE)).toBe(fixture("late").output);
+		expect(decisions(state).at(-1)).toEqual({ path: io.fullPath(LATE), forget: key });
+		expect(dash.keep).toBeUndefined();
+		expect(cached(state, io)).toEqual([]);
+		expect(appliedCount(run)).toBe(7);
+	});
+
+	it("undoing the note forgets the run's answers and keeps", async () => {
+		const { io, ctl, run, state } = await lateRun();
+		const answer = await answerPractise(ctl, run);
+		await ctl.undoChange(run.id, LATE, change(run, "I"));
+		expect(cached(state, io)).toHaveLength(2);
+		expect(note(run, LATE).answered).toEqual([answer]);
+		expect(await ctl.undoNote(run.id, LATE)).toBe("restored");
+		expect(io.notes.get(LATE)).toBe(fixture("late").original);
+		expect(cached(state, io)).toEqual([]);
+	});
+
+	it("with a prosefix that can't keep, undoes the change and says the decisions stay", async () => {
+		const { io, ctl, run } = await lateRun({ FAKE_PROSEFIX_NO_KEEPS: "1" });
+		await answerPractise(ctl, run);
+		const awake = change(run, "awake");
+		expect(await ctl.undoChange(run.id, LATE, awake)).toBe("undone");
+		expect(io.notes.get(LATE)).toContain("very awke.");
+		expect(awake.keep).toBeUndefined();
+		expect(await ctl.undoNote(run.id, LATE)).toBe("unforgotten");
+		expect(io.notes.get(LATE)).toBe(fixture("late").original);
 	});
 });

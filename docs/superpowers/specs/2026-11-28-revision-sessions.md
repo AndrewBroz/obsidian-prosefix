@@ -1,7 +1,10 @@
 # Revision sessions: decisions you can see and take back
 
-Status: proposed, 2026-11-28. Andrew's answers to the open questions are recorded below as his current leaning,
-not settled decisions.
+Status: built, 2026-11-28, with prosefix 0.4.0's keeps and forgets. prosefix uses one `forget` form for answers and
+keeps (contract section 2), not the two proposed below. Andrew's answers to the open questions are recorded below as
+his current leaning, not settled decisions. With a prosefix before 0.4.0, undo still works within the run, and Review
+all says prosefix may make the change again. The other open question (changing an answer from Review all) is still
+open.
 
 ## The problem
 

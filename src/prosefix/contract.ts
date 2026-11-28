@@ -82,7 +82,8 @@ export interface SummaryLine {
 /** An option's text, `"KEEP"` to leave the text as it is, or custom text. */
 export type Choice = string | { text: string };
 
-export interface Decision {
+/** An answer to a question. */
+export interface Answer {
 	path: string;
 	key: string;
 	choice: Choice;
@@ -95,9 +96,29 @@ export interface Decision {
 	end?: number;
 }
 
+/**
+ * Keeps a change's text (prosefix 0.4.0): later runs don't make the change at that place. `start` and `end` are the
+ * span of `before` in the note's text now, after the plugin undid the change; prosefix checks it there.
+ */
+export interface Keep {
+	path: string;
+	keep: { check: string; before: string; after: string; start: number; end: number };
+}
+
+/** Removes the answer or keep stored under `forget` (prosefix 0.4.0). */
+export interface Forget {
+	path: string;
+	forget: string;
+}
+
+export type Decision = Answer | Keep | Forget;
+
 export interface DecideResult {
 	written: number;
 	caches: string[];
+	/** One key per decision, in the order given (prosefix 0.4.0): the question's key, a keep's key, a forgotten key. */
+	keys?: string[];
+	forgotten?: number;
 }
 
 export interface DoctorTool {

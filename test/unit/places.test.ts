@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Change } from "../../src/prosefix/contract";
 import type { AppliedChange } from "../../src/runs/model";
 import {
-	appliedOnly, carry, outputPlaces, setPlaces, shiftPast, surroundings, throughChanges, undoOne,
+	appliedOnly, carry, flipOne, outputPlaces, setPlaces, shiftPast, surroundings, throughChanges,
 } from "../../src/runs/places";
 
 const LATE = JSON.parse(readFileSync(join(resolve(__dirname, "../fixtures/fake-prosefix/notes"), "late.json"), "utf8")) as {
@@ -25,16 +25,20 @@ function placedLate(): AppliedChange[] {
 	return changes;
 }
 
-/** Undoes the changes with these `before → after` labels, one at a time, as the controller does. */
-function undoAll(text: string, changes: AppliedChange[], labels: string[]): string {
+/**
+ * Undoes the applied changes with these `before → after` labels one at a time, as the controller does, or with
+ * `undo` false redoes undone ones.
+ */
+function flipAll(text: string, changes: AppliedChange[], labels: string[], undo = true): string {
 	let written = text;
 	for (const label of labels) {
-		const index = changes.findIndex((c) => `${c.before}→${c.after}` === label);
-		const undone = undoOne(written, written, changes, index);
-		if (!undone) throw new Error(`can't undo ${label}`);
-		changes.splice(index, 1);
-		setPlaces(changes, undone.places, undone.text);
-		written = undone.text;
+		const at = changes.findIndex((c) => `${c.before}→${c.after}` === label && (c.undone ?? false) !== undo);
+		const flipped = flipOne(written, written, changes, at);
+		const change = changes[at];
+		if (!flipped || !change) throw new Error(`can't flip ${label}`);
+		change.undone = !change.undone;
+		setPlaces(changes, flipped.places, flipped.text);
+		written = flipped.text;
 	}
 	return written;
 }
@@ -130,24 +134,26 @@ describe("surroundings", () => {
 	});
 });
 
-describe("undoOne", () => {
+describe("flipOne", () => {
 	it("undoes one change on a line of several and leaves the others", () => {
 		const changes = placedLate();
 		const awake = changes.findIndex((c) => c.after === "awake");
-		const undone = undoOne(LATE.output, LATE.output, changes, awake);
+		const undone = flipOne(LATE.output, LATE.output, changes, awake);
 		expect(undone?.text).toBe("# Working late\n\nI’ve been up – I think it’s late and I’m very awke.\nPlease practise the speech.\n");
 	});
 
 	it("undoes them one after another in any order, back to the original", () => {
 		const changes = placedLate();
 		const order = ["'→’", ",→", "awke→awake", "i→I", "i'm→I’m", "'→’", "—→–"];
-		expect(undoAll(LATE.output, changes, order)).toBe(LATE.original);
-		expect(changes).toEqual([]);
+		expect(flipAll(LATE.output, changes, order)).toBe(LATE.original);
+		expect(changes.every((c) => c.undone)).toBe(true);
+		// Redone in another order, back to prosefix's output.
+		expect(flipAll(LATE.original, changes, [...order].reverse(), false)).toBe(LATE.output);
 	});
 
 	it("undoes a change beside one undone before it", () => {
 		const changes = placedLate();
-		const text = undoAll(LATE.output, changes, ["—→–", "i→I"]);
+		const text = flipAll(LATE.output, changes, ["—→–", "i→I"]);
 		expect(text).toBe("# Working late\n\nI’ve been up — i think it’s late and I’m very awake.\nPlease practise the speech.\n");
 	});
 
@@ -155,7 +161,7 @@ describe("undoOne", () => {
 		const changes = placedLate();
 		const current = `${LATE.output.replace("# Working late", "# Working very late")}A new line.\n`;
 		const comma = changes.findIndex((c) => c.before === ",");
-		expect(undoOne(LATE.output, current, changes, comma)?.text).toBe(
+		expect(flipOne(LATE.output, current, changes, comma)?.text).toBe(
 			"# Working very late\n\nI’ve been up – I think it’s late, and I’m very awake.\nPlease practise the speech.\nA new line.\n",
 		);
 	});
@@ -164,7 +170,7 @@ describe("undoOne", () => {
 		const changes = placedLate();
 		const current = LATE.output.replace("# Working late\n", "A first line.\nAnother.\n");
 		const awake = changes.findIndex((c) => c.after === "awake");
-		expect(undoOne(LATE.output, current, changes, awake)?.text).toBe(current.replace("awake", "awke"));
+		expect(flipOne(LATE.output, current, changes, awake)?.text).toBe(current.replace("awake", "awke"));
 	});
 
 	it("won't revert a change the user edited, even when other text there matches", () => {
@@ -172,19 +178,18 @@ describe("undoOne", () => {
 		// The user rewrote "I’m very awake": the place of the change now holds "awake" from other words.
 		const current = LATE.output.replace("I’m very awake", "awake, I’m very");
 		const awake = changes.findIndex((c) => c.after === "awake");
-		expect(undoOne(LATE.output, current, changes, awake)).toBeNull();
+		expect(flipOne(LATE.output, current, changes, awake)).toBeNull();
 		// A change elsewhere on the line, outside the edit, is still undone.
 		const dash = changes.findIndex((c) => c.after === "–");
-		expect(undoOne(LATE.output, current, changes, dash)?.text).toBe(current.replace("–", "—"));
+		expect(flipOne(LATE.output, current, changes, dash)?.text).toBe(current.replace("–", "—"));
 	});
 
 	it("loses the places of other changes the edit touches", () => {
 		const changes = placedLate();
 		const current = LATE.output.replace("I think", "we think");
 		const dash = changes.findIndex((c) => c.after === "–");
-		const undone = undoOne(LATE.output, current, changes, dash);
-		const others = changes.filter((_, i) => i !== dash);
-		const lost = others.flatMap((c, i) => (undone?.places[i] === null ? [c.after] : []));
+		const undone = flipOne(LATE.output, current, changes, dash);
+		const lost = changes.flatMap((c, i) => (undone?.places[i] === null ? [c.after] : []));
 		expect(lost).toEqual(["I"]);
 	});
 
@@ -192,13 +197,13 @@ describe("undoOne", () => {
 		const changes = placedLate();
 		const first = changes[0];
 		if (first) first.place = null;
-		expect(undoOne(LATE.output, LATE.output, changes, 0)).toBeNull();
+		expect(flipOne(LATE.output, LATE.output, changes, 0)).toBeNull();
 	});
 
 	it("undoes a change in a CRLF note that an editor holds with \\n", () => {
 		const written = "One\r\nA ‘quote’ here.\r\n";
 		const changes: AppliedChange[] = [{ ...change(7, "'", "‘"), place: { start: 7, end: 8 } }];
-		const undone = undoOne(written, "One\nA ‘quote’ here.\n", changes, 0);
+		const undone = flipOne(written, "One\nA ‘quote’ here.\n", changes, 0);
 		expect(undone?.text).toBe("One\nA 'quote’ here.\n");
 	});
 });

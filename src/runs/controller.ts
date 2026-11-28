@@ -3,11 +3,11 @@
 // listens for "change".
 import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
-import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
+import { isQuestion, KEEP, type Choice, type FileLine, type Forget, type ReviewItem } from "../prosefix/contract";
 import { answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, sha256 } from "../text";
 import { openQuestions, type AppliedChange, type NoteState, type Run, type Span } from "./model";
 import type { NoteIO } from "./notes-io";
-import { appliedOnly, carry, outputPlaces, setPlaces, shiftPast, throughChanges, undoOne } from "./places";
+import { appliedOnly, carry, flipOne, holds, outputPlaces, setPlaces, shiftPast, shown, throughChanges } from "./places";
 import { newRunId, type RunStore } from "./store";
 
 export interface Answer {
@@ -38,10 +38,13 @@ export const RESTORED = "Restored.";
 export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
 export const QUESTIONS_CHANGED = "Some questions changed. Run again to see them.";
 /**
- * What undoing one change did. "moved": the change's text isn't where the plugin left it, because the note was
- * edited there. "busy": answers to the note are still being applied.
+ * What undoing or redoing one change did. "moved": the change's text isn't where the plugin left it, because the note
+ * was edited there. "busy": answers to the note are still being applied.
  */
-export type ChangeUndo = "undone" | "moved" | "busy" | "conflict" | "missing" | "nothing";
+export type ChangeUndo = "undone" | "redone" | "moved" | "busy" | "conflict" | "missing" | "nothing";
+
+/** What undoing a note did. "unforgotten": it was restored, but prosefix couldn't be told to forget its decisions. */
+export type NoteUndo = "restored" | "unforgotten" | "conflict" | "nothing";
 export const ANSWER_NOT_APPLIED = "prosefix didn't make the change you chose. Show details lists it; edit the note by hand.";
 
 function plainError(e: unknown): NonNullable<Run["error"]> {
@@ -417,8 +420,7 @@ export class RunController {
 		if (written === null) return [];
 		return note.changes.flatMap((change) => {
 			const span = change.place ? carry(written, text, change.place) : null;
-			const holds = span && editorLineEnds(text.slice(span.start, span.end)) === editorLineEnds(change.after);
-			return span && holds ? [{ change, span }] : [];
+			return span && holds(text, span, change) ? [{ change, span }] : [];
 		});
 	}
 
@@ -523,6 +525,8 @@ export class RunController {
 				await prosefix.decide(batch.items.map(({ answer, item, word }, i) => ({
 					path: full, key: answer.key, choice: answer.choice, word, options: item.options, ...placed[i],
 				})), { timeoutMs: this.rerunTimeoutMs });
+				// The answers are the run's decisions now: undoing the note or the run forgets them.
+				note.answered = [...new Set([...(note.answered ?? []), ...keys])];
 				const lines: FileLine[] = [];
 				await prosefix.run(
 					runArgs(run.options, this.target(note.path, stdinText), "cached"),
@@ -645,36 +649,62 @@ export class RunController {
 	}
 
 	/** Restores every note the run wrote. A note edited since is a conflict, unless its path is in `force`. */
-	async undoRun(runId: string, force: string[] = []): Promise<{ restored: string[]; conflicts: string[] }> {
+	/**
+	 * Restores every note the run wrote, and tells prosefix to forget the decisions made in the run for those notes.
+	 * A note edited since is a conflict, unless its path is in `force`. `forgotten` is false when prosefix couldn't
+	 * be told.
+	 */
+	async undoRun(
+		runId: string, force: string[] = [],
+	): Promise<{ restored: string[]; conflicts: string[]; forgotten: boolean }> {
 		const restored: string[] = [];
 		const conflicts: string[] = [];
+		const forget: Forget[] = [];
 		const { run } = this.find(runId);
-		if (!run) return { restored, conflicts };
+		if (!run) return { restored, conflicts, forgotten: true };
 		for (const note of run.notes) {
-			const result = await this.restore(run, note, force.includes(note.path));
+			const result = await this.restore(run, note, force.includes(note.path), forget);
 			if (result === "restored") restored.push(note.path);
 			if (result === "conflict") conflicts.push(note.path);
 		}
+		const forgotten = await this.forget(forget);
 		await this.saveRun(run);
 		this.emit();
-		return { restored, conflicts };
+		return { restored, conflicts, forgotten };
 	}
 
-	async undoNote(runId: string, notePath: string, force = false): Promise<"restored" | "conflict" | "nothing"> {
+	/** Restores the note, and tells prosefix to forget the decisions made in the run for it. */
+	async undoNote(runId: string, notePath: string, force = false): Promise<NoteUndo> {
 		const { run, note } = this.find(runId, notePath);
 		if (!run || !note) return "nothing";
-		const result = await this.restore(run, note, force);
+		const forget: Forget[] = [];
+		const result = await this.restore(run, note, force, forget);
+		const forgotten = await this.forget(forget);
 		await this.saveRun(run);
 		this.emit();
-		return result;
+		return result === "restored" && !forgotten ? "unforgotten" : result;
+	}
+
+	/**
+	 * Sends the forgets to prosefix, after any prosefix work in flight. False when prosefix couldn't take them, such as
+	 * a prosefix before 0.4.0.
+	 */
+	private async forget(decisions: Forget[]): Promise<boolean> {
+		if (decisions.length === 0) return true;
+		const work = this.cacheWork.then(async () => {
+			const prosefix = await this.deps.prosefix();
+			await prosefix.decide(decisions, { timeoutMs: this.rerunTimeoutMs });
+		});
+		this.cacheWork = work.catch(() => undefined);
+		return work.then(() => true, () => false);
 	}
 
 	/**
 	 * Writes the snapshot back if the note still equals what the plugin wrote and has no edits a re-run wrote over,
-	 * or whatever it holds when `force`.
+	 * or whatever it holds when `force`. The note's decisions (its answers and its changes' keeps) go into `forget`.
 	 * It waits for a re-run in flight, and drops answers not yet sent, which would apply to the restored text.
 	 */
-	private restore(run: Run, note: NoteState, force: boolean): Promise<"restored" | "conflict" | "nothing"> {
+	private restore(run: Run, note: NoteState, force: boolean, forget: Forget[]): Promise<"restored" | "conflict" | "nothing"> {
 		if (!note.hasSnapshot || note.written === null) return Promise.resolve("nothing");
 		const { io, store } = this.deps;
 		const k = batchKey(run.id, note.path);
@@ -693,6 +723,9 @@ export class RunController {
 			const batch = this.batches.get(k);
 			if (batch?.timer) window.clearTimeout(batch.timer);
 			this.batches.delete(k);
+			const path = io.fullPath(note.path);
+			const keys = [...(note.answered ?? []), ...note.changes.flatMap((c) => (c.keep ? [c.keep] : []))];
+			forget.push(...keys.map((key) => ({ path, forget: key })));
 			markRestored(note);
 			return "restored";
 		});
@@ -701,56 +734,90 @@ export class RunController {
 	/**
 	 * Undoes one change in the note and leaves the others. The change is found by its place (places.ts): it is undone
 	 * only when the note holds its `after` text there, carried across any edits since the plugin last wrote the note.
+	 * The change stays listed as undone, and prosefix keeps its text so later runs don't make it again.
 	 * Answers waiting for the note go first, since they were given on the text as it is.
 	 */
-	async undoChange(runId: string, notePath: string, change: AppliedChange): Promise<ChangeUndo> {
+	undoChange(runId: string, notePath: string, change: AppliedChange): Promise<ChangeUndo> {
+		return this.flip(runId, notePath, change, true);
+	}
+
+	/** Makes an undone change again, the same way, and tells prosefix to forget its keep. */
+	redoChange(runId: string, notePath: string, change: AppliedChange): Promise<ChangeUndo> {
+		return this.flip(runId, notePath, change, false);
+	}
+
+	private async flip(runId: string, notePath: string, change: AppliedChange, undo: boolean): Promise<ChangeUndo> {
 		const { run, note } = this.find(runId, notePath);
 		if (!run || !note || this.unload.signal.aborted) return "nothing";
 		const k = batchKey(run.id, note.path);
 		this.send(k);
-		const result = await this.exclusive(k, () => this.revert(run, note, change));
-		if (result === "undone") await this.saveRun(run);
+		const result = await this.exclusive(k, () =>
+			(change.undone ?? false) === undo ? Promise.resolve<ChangeUndo>("nothing") : this.flipIn(run, note, change));
+		if (result === "undone" || result === "redone") await this.saveRun(run);
 		this.emit();
 		return result;
 	}
 
-	private async revert(run: Run, note: NoteState, change: AppliedChange): Promise<ChangeUndo> {
+	private async flipIn(run: Run, note: NoteState, change: AppliedChange): Promise<ChangeUndo> {
 		const { io, store } = this.deps;
 		const index = note.changes.indexOf(change);
 		if (index < 0 || note.written === null) return "nothing";
-		// An answer given meanwhile points into the text as it is, which the undo would move.
+		// An answer given meanwhile points into the text as it is, which the flip would move.
 		if (this.batches.has(batchKey(run.id, note.path)) || note.pendingKeys.length > 0) return "busy";
 		const current = io.openEditorText(note.path) ?? (await io.read(note.path).catch(() => null));
 		if (current === null) return "missing";
 		const before = await store.readWritten(run.id, note.path);
-		const undone = before === null ? null : undoOne(before, current, note.changes, index);
-		if (before === null || undone === null) return "moved";
-		const result = await io.write(note.path, sha256(current), undone.text);
+		const flipped = before === null ? null : flipOne(before, current, note.changes, index);
+		if (before === null || flipped === null) return "moved";
+		const result = await io.write(note.path, sha256(current), flipped.text);
 		if (result !== "written") return result;
-		const written = io.openEditorText(note.path) ?? undone.text;
-		note.changes.splice(index, 1);
-		setPlaces(note.changes, undone.places.map((p) => p && carry(undone.text, written, p)), written);
-		// Open questions move with the text. One whose words the undo or an edit since touched is dropped.
+		const written = io.openEditorText(note.path) ?? flipped.text;
+		change.undone = !change.undone;
+		setPlaces(note.changes, flipped.places.map((p) => p && carry(flipped.text, written, p)), written);
+		// Open questions move with the text. One whose words the flip or an edit since touched is dropped.
 		if (note.text !== "") {
 			const text = note.text;
+			const length = shown(change).length;
 			note.questions = note.questions.flatMap((q) => {
 				if (q.start === undefined || q.end === undefined) return [q];
 				const here = carry(text, current, { start: q.start, end: q.end });
-				const moved = here && shiftPast(here, undone.at, change.before.length);
+				const moved = here && shiftPast(here, flipped.at, length);
 				return moved ? [{ ...q, ...moved }] : [];
 			});
-			note.text = undone.text;
+			note.text = flipped.text;
 		}
 		// The note held edits of the user's, which Undo this note must not write over unasked.
 		if (editorLineEnds(current) !== editorLineEnds(before)) note.editedSinceWrite = true;
 		note.written = sha256(written);
 		await this.keepWritten(run, note, written);
-		// With every change undone and nothing else in it, the note is as it was before the run.
-		if (note.changes.length === 0 && note.questions.length === 0 && !note.editedSinceWrite) {
-			const snapshot = await store.readSnapshot(run.id, note.path);
-			if (snapshot !== null && editorLineEnds(snapshot) === editorLineEnds(written)) markRestored(note);
-		}
-		return "undone";
+		if (change.undone) await this.keepText(note, change, written);
+		else if (change.keep && (await this.forget([{ path: io.fullPath(note.path), forget: change.keep }]))) delete change.keep;
+		return change.undone ? "undone" : "redone";
+	}
+
+	/**
+	 * Asks prosefix to keep an undone change's text, so later runs don't make the change again. prosefix reads the
+	 * note from disk, so a note open in an editor is saved first. Without a keep, the change stays undone in the note,
+	 * and Review all says prosefix may make it again.
+	 */
+	private async keepText(note: NoteState, change: AppliedChange, written: string): Promise<void> {
+		const { io } = this.deps;
+		const work = this.cacheWork.then(async () => {
+			await io.save(note.path);
+			const file = await io.read(note.path);
+			const span = change.place ? carry(written, file, change.place) : null;
+			if (!span || file.slice(span.start, span.end) !== change.before) return undefined;
+			const prosefix = await this.deps.prosefix();
+			const { check, before, after } = change;
+			const reply = await prosefix.decide(
+				[{ path: io.fullPath(note.path), keep: { check, before, after, start: span.start, end: span.end } }],
+				{ timeoutMs: this.rerunTimeoutMs },
+			);
+			return reply.keys?.[0];
+		});
+		this.cacheWork = work.catch(() => undefined);
+		const key = await work.catch(() => undefined);
+		if (key) change.keep = key;
 	}
 }
 
@@ -758,7 +825,7 @@ export class RunController {
 function markRestored(note: NoteState): void {
 	Object.assign(note, {
 		status: "unchanged", reason: RESTORED, text: "", written: null, editedSinceWrite: false, changes: [],
-		questions: [], notes: [], dismissed: [], pendingKeys: [],
+		questions: [], notes: [], dismissed: [], pendingKeys: [], answered: [],
 	});
 	delete note.details;
 }

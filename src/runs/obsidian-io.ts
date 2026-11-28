@@ -68,6 +68,13 @@ export class ObsidianNoteIO implements NoteIO {
 		return normalizePath(rel);
 	}
 
+	async save(path: string): Promise<void> {
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view;
+			if (view instanceof MarkdownView && view.file?.path === path) await view.save();
+		}
+	}
+
 	openEditorText(path: string): string | null {
 		return this.editor(path)?.getValue() ?? null;
 	}

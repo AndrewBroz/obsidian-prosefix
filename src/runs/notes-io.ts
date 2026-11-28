@@ -11,6 +11,8 @@ export interface NoteIO {
 	fullPath(path: string): string;
 	/** The vault path for an absolute path, or null when it is outside the vault. */
 	vaultPath(full: string): string | null;
+	/** Saves the note to disk now when an editor holds unsaved edits to it, so another program reads them. */
+	save(path: string): Promise<void>;
 	/** The editor's text when the note is open in an editor, else null. */
 	openEditorText(path: string): string | null;
 	/** The vault paths of the notes prosefix fixes in a folder and its subfolders (see walkedByProsefix). */

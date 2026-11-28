@@ -1,5 +1,6 @@
-// Where each applied change is in a note, so one change can be undone on its own. A change's `place` is the span of
-// its `after` text in the note as the plugin last wrote it; the run store keeps that text. Each write the plugin makes
+// Where each change is in a note, so one change can be undone or redone on its own. A change's `place` is the span of
+// its text in the note as the plugin last wrote it (shown: `after`, or `before` once undone); the run store keeps
+// that text. Each write the plugin makes
 // moves the places with it. When the note holds other text, a place is carried across the difference only where the
 // text around it is the same; a change inside the edited part has no place there, and is never reverted.
 // All offsets are UTF-16 code units.
@@ -222,27 +223,35 @@ export function setPlaces(changes: AppliedChange[], places: Array<Span | null | 
 	});
 }
 
-/** Whether the note holds the change's `after` text at `span`. Line endings don't count, as in an editor. */
-function holds(text: string, span: Span, change: Change): boolean {
-	return editorLineEnds(text.slice(span.start, span.end)) === editorLineEnds(change.after);
+/** The text a change puts in the note in its state: `after` while applied, `before` once undone. */
+export function shown(change: AppliedChange): string {
+	return change.undone ? change.before : change.after;
+}
+
+/** Whether the note holds the change's text (shown) at `span`. Line endings don't count, as in an editor. */
+export function holds(text: string, span: Span, change: AppliedChange): boolean {
+	return editorLineEnds(text.slice(span.start, span.end)) === editorLineEnds(shown(change));
 }
 
 /**
- * Undoes `changes[index]` in `current`, the note's text now. Places point into `written`, the note as the plugin last
- * wrote it. Returns the new text, and where the other changes are in it (null for one that can't be found there),
- * or null when the change itself can't be found: an edit since touches it.
+ * Undoes `changes[index]` in `current`, the note's text now, or redoes it when it is undone. Places point into
+ * `written`, the note as the plugin last wrote it. Returns the new text, the span the flip replaced in `current`, and
+ * where every change is in the new text: the flipped one, and the others (null for one that can't be found there).
+ * Returns null when the change itself can't be found: an edit since touches it.
  */
-export function undoOne(
+export function flipOne(
 	written: string, current: string, changes: AppliedChange[], index: number,
 ): { text: string; at: Span; places: Array<Span | null | undefined> } | null {
 	const change = changes[index];
 	const place = change?.place ? carry(written, current, change.place) : null;
 	if (!change || !place || !holds(current, place, change)) return null;
-	const text = current.slice(0, place.start) + change.before + current.slice(place.end);
-	const places = changes.filter((_, i) => i !== index).map((c) => {
+	const replacement = change.undone ? change.after : change.before;
+	const text = current.slice(0, place.start) + replacement + current.slice(place.end);
+	const places = changes.map((c, i) => {
+		if (i === index) return { start: place.start, end: place.start + replacement.length };
 		if (!c.place) return c.place;
 		const here = carry(written, current, c.place);
-		return here && holds(current, here, c) ? shiftPast(here, place, change.before.length) : null;
+		return here && holds(current, here, c) ? shiftPast(here, place, replacement.length) : null;
 	});
 	return { text, at: place, places };
 }
