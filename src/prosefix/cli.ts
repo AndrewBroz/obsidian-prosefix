@@ -18,7 +18,8 @@ export type ProsefixErrorKind =
 export const PLAIN_MESSAGES: Record<ProsefixError["kind"], string> = {
 	"not-found": "prosefix isn't installed, or the plugin can't find it.",
 	"bad-location": "The prosefix location set under Advanced in settings is wrong. Fix it, or clear it.",
-	"too-old": "This plugin needs a newer prosefix. Open the panel to update it.",
+	// Shown in the panel, in settings and in Change model. Settings → Status has the update command in each case.
+	"too-old": "This plugin needs a newer prosefix. Settings → Status shows how to update it.",
 	failed: "prosefix stopped with an error. Show details says why. Settings → Status shows what's missing.",
 	"bad-output": "prosefix sent something the plugin doesn't understand. It may need an update.",
 	cancelled: "The run was cancelled.",

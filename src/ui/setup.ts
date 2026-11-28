@@ -96,7 +96,7 @@ export function renderStatus(el: HTMLElement, check: SetupCheck): void {
 		statusRow(list, true, `Language model: ${endpoint.model ?? "unknown"}`);
 	} else if (endpoint.error) {
 		const body = statusRow(list, false, "Language model");
-		renderError(body, `prosefix can't use the language model it is set up with: ${endpoint.error}`);
+		renderError(body, "prosefix can't use the language model it is set up with.", endpoint.error);
 		body.createDiv({
 			text: "To fix it, add the variable under Extra environment variables in Advanced, or choose the model again with Change model.",
 		});

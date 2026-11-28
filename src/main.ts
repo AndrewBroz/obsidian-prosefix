@@ -31,6 +31,10 @@ export default class ProsefixPlugin extends Plugin {
 	supported = Platform.isMacOS;
 	controller!: RunController;
 	private versions = new VersionCache(async (path) => (await stat(path)).mtimeMs);
+	/** True from a run request until its options are chosen or it is cancelled. */
+	private choosing = false;
+	/** The run dialog on screen, if any. */
+	private runDialog: RunDialog | null = null;
 
 	override async onload(): Promise<void> {
 		this.settings = mergeSettings(await this.loadData());
@@ -139,13 +143,25 @@ export default class ProsefixPlugin extends Plugin {
 	 */
 	async fix(target: { path: string; isFolder: boolean }): Promise<void> {
 		if (!this.guard()) return;
-		try {
-			await this.prosefix();
-		} catch {
-			await this.showSetup();
+		// One run is chosen at a time. A second request while the first checks prosefix or shows its dialog only
+		// brings that dialog forward, so two quick clicks don't start two runs.
+		if (this.choosing) {
+			this.runDialog?.focusFirst();
 			return;
 		}
-		const options = await this.askOptions(target);
+		this.choosing = true;
+		let options: RunOptions | null;
+		try {
+			try {
+				await this.prosefix();
+			} catch {
+				await this.showSetup();
+				return;
+			}
+			options = await this.askOptions(target);
+		} finally {
+			this.choosing = false;
+		}
 		if (!options) return;
 		const run = this.controller.start(target, options);
 		await this.activateView();
@@ -156,14 +172,18 @@ export default class ProsefixPlugin extends Plugin {
 	private askOptions(target: { path: string; isFolder: boolean }): Promise<RunOptions | null> {
 		if (!this.settings.showRunDialog) return Promise.resolve(runOptions(this.settings));
 		return new Promise((resolve) => {
-			const dialog = new RunDialog(this.app, target, this.settings, (options, dontAskAgain) => {
+			const done = (options: RunOptions | null): void => {
+				this.runDialog = null;
+				resolve(options);
+			};
+			this.runDialog = new RunDialog(this.app, target, this.settings, (options, dontAskAgain) => {
 				if (dontAskAgain) {
 					rememberRunChoices(this.settings, options);
 					void this.saveSettings();
 				}
-				resolve(options);
-			}, () => resolve(null));
-			dialog.open();
+				done(options);
+			}, () => done(null));
+			this.runDialog.open();
 		});
 	}
 

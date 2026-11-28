@@ -173,6 +173,8 @@ export class ModelSetup {
 		const clear = (): void => result.empty();
 		urlInput?.addEventListener("input", () => {
 			clear();
+			// A refusal was for the URL then. Another URL, or the same one typed again, gets a fresh test.
+			refused = false;
 			showKey();
 		});
 		keyInput.addEventListener("input", clear);

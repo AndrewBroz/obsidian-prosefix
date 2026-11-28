@@ -152,8 +152,9 @@ export class ProsefixView extends ItemView {
 	private render(): void {
 		const el = this.contentEl;
 		const scroll = el.scrollTop;
-		// An answered card's button had focus. Focus goes back to the panel, so the keys keep working.
-		const hadFocus = el.contains(activeDocument.activeElement);
+		const focused = activeDocument.activeElement;
+		const hadFocus = el.contains(focused);
+		const focusKey = hadFocus && focused?.instanceOf(HTMLElement) && focused !== el ? this.focusKey(focused) : null;
 		el.empty();
 		this.cards.clear();
 		this.leaving.clear();
@@ -176,7 +177,27 @@ export class ProsefixView extends ItemView {
 		}
 		this.syncCurrent(false);
 		el.scrollTop = scroll;
-		if (hadFocus && !el.contains(activeDocument.activeElement)) el.focus({ preventScroll: true });
+		if (!hadFocus) return;
+		// The element that had focus is drawn again under the same key, so Tab goes on from where it was. An answered
+		// card's button is gone; focus then goes back to the panel, so the keys keep working.
+		const again = focusKey === null ? undefined : this.focusables().find((f) => this.focusKey(f) === focusKey);
+		if (again) again.focus({ preventScroll: true });
+		else el.focus({ preventScroll: true });
+	}
+
+	/** The elements Tab reaches in the panel. */
+	private focusables(): HTMLElement[] {
+		return Array.from(this.contentEl.querySelectorAll<HTMLElement>("button, a[href], summary, input, select, [tabindex]"));
+	}
+
+	/**
+	 * A key that names an element across redraws: the run, note and card it is in, its tag and its label. Runs, notes
+	 * and cards carry their ids as data attributes.
+	 */
+	private focusKey(el: HTMLElement): string {
+		const within = (attr: string): string => el.closest(`[${attr}]`)?.getAttribute(attr) ?? "";
+		const label = el.getAttribute("aria-label") ?? el.textContent ?? "";
+		return JSON.stringify([within("data-run"), within("data-note"), within("data-card"), el.tagName, label]);
 	}
 
 	private renderFixButtons(root: HTMLElement): void {
@@ -202,6 +223,7 @@ export class ProsefixView extends ItemView {
 
 	private renderOlder(root: HTMLElement, run: Run): void {
 		const details = this.fold(root, `run:${run.id}`, "prosefix-older", false);
+		details.dataset.run = run.id;
 		const summary = details.createEl("summary");
 		summary.createSpan({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
 		const open = openQuestions(run).length;
@@ -210,6 +232,7 @@ export class ProsefixView extends ItemView {
 	}
 
 	private renderRun(el: HTMLElement, run: Run, isNewest: boolean): void {
+		el.dataset.run = run.id;
 		if (isNewest) el.createDiv({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
 		this.renderStatus(el, run, isNewest);
 
@@ -279,7 +302,7 @@ export class ProsefixView extends ItemView {
 	}
 
 	private renderNote(el: HTMLElement, run: Run, note: NoteState): void {
-		const group = el.createDiv({ cls: "prosefix-note" });
+		const group = el.createDiv({ cls: "prosefix-note", attr: { "data-note": note.path } });
 		// A run on one note is titled with its name, and Undo run undoes it.
 		if (run.isFolder) {
 			const head = group.createDiv({ cls: "prosefix-note-head" });
