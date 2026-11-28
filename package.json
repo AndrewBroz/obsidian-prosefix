@@ -1,5 +1,5 @@
 {
-	"name": "prosefix-obsidian",
+	"name": "obsidian-prosefix",
 	"version": "0.1.0",
 	"description": "Fix spelling, style, typos and punctuation in notes with prosefix, and settle the questions it can't decide in a side panel.",
 	"main": "main.js",

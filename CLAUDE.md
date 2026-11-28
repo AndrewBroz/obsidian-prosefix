@@ -93,7 +93,7 @@ Before releasing:
 Release: bump the version in `manifest.json`, `package.json` and `versions.json` and tag it (`npm version patch|minor|major` runs version-bump.mjs and tags the version without a "v"; keep `.npmrc`'s `tag-version-prefix=""`), then
 `git push origin main` and `git push origin <tag>` alone. Never `--follow-tags`: when more than three tags arrive in
 one push, GitHub silently runs no workflow for any of them, so the release never builds. Then confirm the workflow
-passed: `gh run list --repo andrewbroz/prosefix-obsidian`.
+passed: `gh run list --repo andrewbroz/obsidian-prosefix`.
 
 After the scan of the new release appears on the scorecard (read the page in a browser; the Scorecard tab is
 rendered client-side), compare its findings with what lint reported. Anything new is fixed in the next patch,
