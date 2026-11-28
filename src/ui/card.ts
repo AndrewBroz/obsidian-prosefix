@@ -1,12 +1,10 @@
 // One open question as a card: where it is, the question, the sentence with the words marked, the rule that
 // settles it, the model's suggestion, and the answers. Number keys pick the numbered options, so each option shows its number.
-import type { Choice, ReviewItem } from "../prosefix/contract";
-import type { NoteState } from "../runs/model";
+import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
+import { MODEL_ERROR, type NoteState } from "../runs/model";
 import { questionContext } from "../text";
 import { fileName } from "./labels";
 
-/** prosefix's choice for leaving the text as it is. */
-export const KEEP = "KEEP";
 /** The question line when the message is missing or is shown as the rule. */
 const FALLBACK_QUESTION = "Which is right here?";
 /** Options past the ninth have no number key. */
@@ -20,15 +18,58 @@ export interface CardActions {
 }
 
 /**
- * The card's question line and its rule. The rule is prosefix's `explain`, or the message when there is none; then
- * the question line is the generic one, so the same words don't show twice. The rule is null when there is nothing
- * to say.
+ * prosefix's `message` written for a person: a plain question. prosefix 0.3.0's messages are often notes for a log
+ * instead ("'monday': no model configured", or a model's error), and those are never shown on a card. prosefix
+ * 0.3.1 builds every message from the words ("Keep 'license', or change it to 'licence'?"); the card builds that
+ * question itself, with curly quotes and a plainer one for punctuation, so both versions' cards read alike.
  */
-export function cardText(item: ReviewItem): { question: string; explain: string | null } {
-	const message = item.message.trim();
+export function plainMessage(message: string): string | null {
+	const m = message.trim();
+	return m.endsWith("?") && !isLogMessage(m) && !WORDS_QUESTION.test(m) ? m : null;
+}
+
+/** prosefix 0.3.1's question built from the word and its options. */
+const WORDS_QUESTION = /^Keep '[\s\S]*', or change it to '[\s\S]*'\?$/;
+
+/**
+ * prosefix 0.3.1's reasons for a question without a model's answer. They say why no model answered, never why the
+ * suggestion is right, so the Suggested line leaves them out.
+ */
+const NO_ANSWER_REASONS = new Set(["no model configured", "model error"]);
+
+/** A message that reports what happened to the model rather than asking the person anything. */
+export function isLogMessage(message: string): boolean {
+	return message.includes(": no model configured") || MODEL_ERROR.test(message);
+}
+
+/** Longer options are phrases (a whole clause for a comma); the question line names single words only. */
+const WORD_OPTION = 30;
+
+/**
+ * The card's question line and its rule. The question is prosefix's message when that is a plain question, or else
+ * built from the words: "“practice” or “practise”?", "Change “license” to “licence”?", "Which word fits here?", or
+ * the generic "Which is right here?" for phrases and punctuation. The rule is prosefix's `explain`, or a plain
+ * message when there is no rule (then the question is the generic one, so the same words don't show twice). The rule
+ * is null when there is nothing to say. `text` is the note's text, which the question's offsets point into.
+ */
+export function cardText(item: ReviewItem, text: string): { question: string; explain: string | null } {
+	const message = plainMessage(item.message);
 	const explain = item.explain?.trim() || message;
-	if (!explain) return { question: FALLBACK_QUESTION, explain: null };
-	return { question: !message || explain === message ? FALLBACK_QUESTION : message, explain };
+	if (explain === message && message) return { question: FALLBACK_QUESTION, explain };
+	return { question: message ?? builtQuestion(item, text), explain: explain || null };
+}
+
+function builtQuestion(item: ReviewItem, text: string): string {
+	const options = item.options ?? [];
+	const isWord = (o: string): boolean => o.length <= WORD_OPTION && /\p{L}/u.test(o) && !/\s/.test(o.trim());
+	if (options.length === 0 || !options.every(isWord)) return FALLBACK_QUESTION;
+	const word = item.start !== undefined && item.end !== undefined ? text.slice(item.start, item.end) : "";
+	const others = options.filter((o) => o !== word);
+	if (options.length === 2) return `\u201c${options[0] ?? ""}\u201d or \u201c${options[1] ?? ""}\u201d?`;
+	if (options.length === 1 && others.length === 1 && isWord(word)) {
+		return `Change \u201c${word}\u201d to \u201c${others[0] ?? ""}\u201d?`;
+	}
+	return "Which word fits here?";
 }
 
 /** Options this short, or with no letters, are hard to read alone: a punctuation mark, or a word like "The". */
@@ -66,7 +107,8 @@ export function optionLabel(text: string, start: number | undefined, end: number
 export function suggestionText(item: ReviewItem, text: string): string | null {
 	if (item.suggestion == null) return null;
 	const what = item.suggestion === KEEP ? "keep it as it is" : optionLabel(text, item.start, item.end, item.suggestion);
-	const why = [item.reason?.trim(), item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
+	const reason = item.reason?.trim() ?? "";
+	const why = [NO_ANSWER_REASONS.has(reason) ? "" : reason, item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
 		.filter(Boolean)
 		.join(", ");
 	return why ? `Suggested: ${what} (${why})` : `Suggested: ${what}`;
@@ -89,7 +131,7 @@ export function renderCard(
 	meta.createSpan({ text: `${fileName(note.path)}:${item.line}` });
 	if (note.busy) meta.createSpan({ cls: "prosefix-card-busy", text: "Updating…" });
 
-	const { question, explain } = cardText(item);
+	const { question, explain } = cardText(item, note.text);
 	card.createDiv({ cls: "prosefix-card-question", text: question });
 
 	if (item.start !== undefined && item.end !== undefined) {

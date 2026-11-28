@@ -43,6 +43,11 @@ export interface Run {
 	notes: NoteState[];
 	skipped: Skipped[];
 	hasModel: boolean;
+	/**
+	 * The run's first model failure, from the summary's `endpoint.error` (prosefix 0.3.1). Null when the model
+	 * answered; missing for prosefix 0.3.0 and runs saved before it.
+	 */
+	modelError?: string | null;
 	/** `kind` is the ProsefixError's, so the panel can tell a setup failure. Runs saved before it have none. */
 	error: { message: string; details: string; kind?: ProsefixErrorKind } | null;
 }
@@ -58,4 +63,19 @@ export function openQuestions(run: Run): Array<{ note: NoteState; item: ReviewIt
 /** The run "Accept without reviewing" acts on: the newest with an open question that has a suggestion. */
 export function lazyTarget(runs: Run[]): Run | undefined {
 	return runs.find((run) => openQuestions(run).some(({ item }) => item.suggestion != null));
+}
+
+/**
+ * prosefix 0.3.0 reports a model that didn't answer only inside each question's message: "'monday': model error: …".
+ * The pattern is that wording.
+ */
+export const MODEL_ERROR = /: model error\b/;
+
+/**
+ * Why the language model didn't answer, or null. prosefix 0.3.1 says so in the summary, which the run keeps. For
+ * prosefix 0.3.0 it is the first open question's message that says so.
+ */
+export function modelFailure(run: Run): string | null {
+	if (run.modelError !== undefined) return run.modelError;
+	return openQuestions(run).find(({ item }) => MODEL_ERROR.test(item.message))?.item.message ?? null;
 }

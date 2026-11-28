@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ProsefixError } from "../../src/prosefix/cli";
 import type { DoctorReport } from "../../src/prosefix/contract";
 import {
-	nextStep, PROSEFIX_INSTALL, PROSEFIX_UPGRADE, reinstallCommand, screenFor, upgradeCommand, versionFailed,
+	CheckOrder, nextStep, PROSEFIX_INSTALL, PROSEFIX_UPGRADE, reinstallCommand, screenFor, upgradeCommand, versionFailed,
 	versionProblem, withBrew, type SetupCheck, type SetupState,
 } from "../../src/setup-steps";
 
@@ -136,5 +136,24 @@ describe("screenFor", () => {
 	it("shows the update step for a too-old prosefix", () => {
 		const error = new ProsefixError("too-old", "prosefix 0.2.0 is older than this plugin needs.");
 		expect(screenFor({ ...check, version: "0.2.0", doctor: null, error })).toBe("upgrade");
+	});
+});
+
+describe("CheckOrder", () => {
+	it("never lets an older check draw over a newer one", () => {
+		const order = new CheckOrder();
+		const render = order.start();
+		const tick = order.start();
+		// The newer tick finishes first and draws; the older render finishes later and must not.
+		expect(order.mayDraw(tick)).toBe(true);
+		expect(order.mayDraw(render)).toBe(false);
+	});
+
+	it("lets an older check draw when the newer one didn't", () => {
+		const order = new CheckOrder();
+		const render = order.start();
+		order.start();
+		// The newer check found nothing to change and drew nothing, so the panel isn't left on "Checking…".
+		expect(order.mayDraw(render)).toBe(true);
 	});
 });

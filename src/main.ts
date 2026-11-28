@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter } from "node:path";
-import { Notice, normalizePath, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { type Modal, Notice, normalizePath, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import { MACOS_ONLY } from "./platform";
 import { Prosefix, ProsefixError } from "./prosefix/cli";
 import type { RunOptions } from "./prosefix/args";
@@ -31,6 +31,12 @@ export default class ProsefixPlugin extends Plugin {
 	supported = Platform.isMacOS;
 	controller!: RunController;
 	private versions = new VersionCache(async (path) => (await stat(path)).mtimeMs);
+	/** True from a run request until its options are chosen or it is cancelled. */
+	private choosing = false;
+	/** The run dialog on screen, if any. */
+	private runDialog: RunDialog | null = null;
+	/** The plugin's modals on screen. */
+	private modals = new Set<Modal>();
 
 	override async onload(): Promise<void> {
 		this.settings = mergeSettings(await this.loadData());
@@ -55,8 +61,25 @@ export default class ProsefixPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => void this.controller.load());
 	}
 
+	/**
+	 * Closes the plugin's modals first: a modal left open would call into this unloaded instance. Closing one settles
+	 * whatever waits on it as cancelled, such as fix() waiting for the run dialog.
+	 */
 	override onunload(): void {
+		for (const modal of [...this.modals]) modal.close();
 		this.controller.destroy();
+	}
+
+	/** Opens one of the plugin's modals, and remembers it until it closes, so unload can close it. */
+	openModal<T extends Modal>(modal: T): T {
+		this.modals.add(modal);
+		const onClose = modal.onClose.bind(modal);
+		modal.onClose = () => {
+			this.modals.delete(modal);
+			onClose();
+		};
+		modal.open();
+		return modal;
 	}
 
 	/** For commands: true when they may run. Elsewhere it shows why they can't. */
@@ -130,7 +153,7 @@ export default class ProsefixPlugin extends Plugin {
 	/** Shows the guided setup in the panel. */
 	async showSetup(): Promise<void> {
 		const view = (await this.activateView())?.view;
-		if (view instanceof ProsefixView) view.showSetup();
+		if (view instanceof ProsefixView) await view.showSetup();
 	}
 
 	/**
@@ -139,13 +162,25 @@ export default class ProsefixPlugin extends Plugin {
 	 */
 	async fix(target: { path: string; isFolder: boolean }): Promise<void> {
 		if (!this.guard()) return;
-		try {
-			await this.prosefix();
-		} catch {
-			await this.showSetup();
+		// One run is chosen at a time. A second request while the first checks prosefix or shows its dialog only
+		// brings that dialog forward, so two quick clicks don't start two runs.
+		if (this.choosing) {
+			this.runDialog?.focusFirst();
 			return;
 		}
-		const options = await this.askOptions(target);
+		this.choosing = true;
+		let options: RunOptions | null;
+		try {
+			try {
+				await this.prosefix();
+			} catch {
+				await this.showSetup();
+				return;
+			}
+			options = await this.askOptions(target);
+		} finally {
+			this.choosing = false;
+		}
 		if (!options) return;
 		const run = this.controller.start(target, options);
 		await this.activateView();
@@ -156,20 +191,28 @@ export default class ProsefixPlugin extends Plugin {
 	private askOptions(target: { path: string; isFolder: boolean }): Promise<RunOptions | null> {
 		if (!this.settings.showRunDialog) return Promise.resolve(runOptions(this.settings));
 		return new Promise((resolve) => {
-			const dialog = new RunDialog(this.app, target, this.settings, (options, dontAskAgain) => {
+			const done = (options: RunOptions | null): void => {
+				this.runDialog = null;
+				resolve(options);
+			};
+			this.runDialog = new RunDialog(this.app, target, this.settings, (options, dontAskAgain) => {
 				if (dontAskAgain) {
 					rememberRunChoices(this.settings, options);
 					void this.saveSettings();
 				}
-				resolve(options);
-			}, () => resolve(null));
-			dialog.open();
+				done(options);
+			}, () => done(null));
+			this.openModal(this.runDialog);
 		});
 	}
 
-	/** Sends every suggestion of `run`, or of the run lazyTarget picks. Questions without one stay open. */
-	acceptWithoutReview(run?: Run): void {
+	/**
+	 * Sends every suggestion of `run`, or of the run lazyTarget picks. Questions without one stay open. Without a run
+	 * it waits for the saved runs to load first.
+	 */
+	async acceptWithoutReview(run?: Run): Promise<void> {
 		if (!this.guard()) return;
+		if (!run) await this.controller.ready;
 		const target = run ?? lazyTarget(this.controller.runs);
 		if (!target) {
 			const open = this.controller.runs.some((r) => openQuestions(r).length > 0);
@@ -188,7 +231,7 @@ export default class ProsefixPlugin extends Plugin {
 
 	chooseFolder(): void {
 		if (!this.guard()) return;
-		new FolderSuggestModal(this.app, (folder) => void this.fix({ path: folder.path, isFolder: true })).open();
+		this.openModal(new FolderSuggestModal(this.app, (folder) => void this.fix({ path: folder.path, isFolder: true })));
 	}
 
 	/** Commands, the file menu and the ribbon. None has a default hotkey. */
@@ -204,7 +247,7 @@ export default class ProsefixPlugin extends Plugin {
 		});
 		this.addCommand({ id: "fix-folder", name: "Fix a folder…", callback: () => this.chooseFolder() });
 		this.addCommand({ id: "open-panel", name: "Open panel", callback: () => void this.activateView() });
-		this.addCommand({ id: "accept-suggestions", name: LAZY_LABEL, callback: () => this.acceptWithoutReview() });
+		this.addCommand({ id: "accept-suggestions", name: LAZY_LABEL, callback: () => void this.acceptWithoutReview() });
 		this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
 			const isFolder = file instanceof TFolder;
 			if (!isFolder && !(file instanceof TFile && file.extension === "md")) return;

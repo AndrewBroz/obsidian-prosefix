@@ -4,7 +4,7 @@ import type ProsefixPlugin from "../main";
 import { errorDetails, ProsefixError } from "../prosefix/cli";
 import { MIN_VERSION } from "../prosefix/locate";
 import {
-	BREW_INSTALL, POLL_MS, PROSEFIX_INSTALL, reinstallCommand, screenFor, upgradeCommand, versionFailed, versionProblem,
+	BREW_INSTALL, CheckOrder, POLL_MS, PROSEFIX_INSTALL, reinstallCommand, screenFor, upgradeCommand, versionFailed, versionProblem,
 	withBrew, type Screen, type SetupCheck,
 } from "../setup-steps";
 import { openApp, renderCommand } from "./commands";
@@ -96,7 +96,7 @@ export function renderStatus(el: HTMLElement, check: SetupCheck): void {
 		statusRow(list, true, `Language model: ${endpoint.model ?? "unknown"}`);
 	} else if (endpoint.error) {
 		const body = statusRow(list, false, "Language model");
-		renderError(body, `prosefix can't use the language model it is set up with: ${endpoint.error}`);
+		renderError(body, "prosefix can't use the language model it is set up with.", endpoint.error);
 		body.createDiv({
 			text: "To fix it, add the variable under Extra environment variables in Advanced, or choose the model again with Change model.",
 		});
@@ -126,6 +126,8 @@ export class SetupWizard {
 	private checking = false;
 	private model: ModelSetup | null = null;
 	private destroyed = false;
+	/** Orders render's and tick's checks, so a slower, older one never draws over a newer one. */
+	private order = new CheckOrder();
 
 	constructor(
 		private plugin: ProsefixPlugin,
@@ -135,8 +137,9 @@ export class SetupWizard {
 
 	/** Checks the setup and shows the step that comes next. Calls `onReady` when nothing is left. */
 	async render(): Promise<void> {
+		const seq = this.order.start();
 		const check = await checkSetup(this.plugin);
-		if (!this.destroyed) this.show(check);
+		if (!this.destroyed && this.order.mayDraw(seq)) this.show(check);
 	}
 
 	destroy(): void {
@@ -172,7 +175,7 @@ export class SetupWizard {
 		else if (screen === "upgrade") this.showUpgrade(root, check);
 		else if (screen === "location") this.showLocation(root, check);
 		else if (screen === "error") this.showError(root, check);
-		else this.showModel(root);
+		else this.showModel(root, check);
 		// A reinstall is a Terminal command too.
 		if (WAITING.includes(screen) || versionFailed(check)) this.startPolling();
 	}
@@ -229,12 +232,15 @@ export class SetupWizard {
 		this.checkAgain(root);
 	}
 
-	private showModel(root: HTMLElement): void {
+	/** The model step. A model prosefix is set up with but can't use is filled in, to fix rather than retype. */
+	private showModel(root: HTMLElement, check: SetupCheck): void {
 		root.createEl("h3", { text: "Choose a language model" });
 		root.createEl("p", {
 			text: "prosefix asks a language model about the cases its rules can't settle; without one, it leaves those to you.",
 		});
-		this.model = new ModelSetup(this.plugin, root.createDiv(), () => this.onReady());
+		const endpoint = check.doctor?.endpoint;
+		const current = { url: endpoint?.url ?? null, model: endpoint?.model ?? null };
+		this.model = new ModelSetup(this.plugin, root.createDiv(), () => this.onReady(), current);
 		this.model.render();
 		const skip = root.createEl("a", { cls: "prosefix-faint-link", text: "Skip for now", href: "#" });
 		skip.addEventListener("click", (event) => {
@@ -266,10 +272,11 @@ export class SetupWizard {
 	private async tick(force = false): Promise<void> {
 		if (this.checking || (!force && !this.el.isShown())) return;
 		this.checking = true;
+		const seq = this.order.start();
 		try {
 			const check = await checkSetup(this.plugin);
 			if (this.destroyed) return;
-			if (force || screenFor(check) !== this.screen) this.show(check);
+			if ((force || screenFor(check) !== this.screen) && this.order.mayDraw(seq)) this.show(check);
 		} finally {
 			this.checking = false;
 		}

@@ -3,8 +3,8 @@
 // listens for "change".
 import { runArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
-import { isQuestion, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
-import { sha256 } from "../text";
+import { isQuestion, KEEP, type Choice, type FileLine, type ReviewItem } from "../prosefix/contract";
+import { answeredPlace, editorHolds, editorOffset, fileOffset, sha256 } from "../text";
 import { openQuestions, type NoteState, type Run } from "./model";
 import type { NoteIO } from "./notes-io";
 import { newRunId, type RunStore } from "./store";
@@ -24,12 +24,19 @@ const BATCH_MS = 500;
  * note of a big folder would rewrite it hundreds of times. A write is saved at once, for its undo record.
  */
 const SAVE_MS = 1000;
+/**
+ * How long `--decide` or a cached re-run may take before it is stopped. Neither calls the language model, so they
+ * take seconds even on a long note. Two minutes leaves room for a slow Mac, and stops a hung prosefix before it
+ * holds up every later answer (re-runs go one at a time).
+ */
+const RERUN_TIMEOUT_MS = 120_000;
 /** The plugin's own reasons for a note's status. They are plain words already. */
 export const CONFLICT = "Changed during the run. Run again.";
 export const MISSING = "The note was moved or deleted during the run.";
 export const RESTORED = "Restored.";
 export const APPLY_FAILED = "Applying prosefix's results failed. Run again.";
 export const QUESTIONS_CHANGED = "Some questions changed. Run again to see them.";
+export const ANSWER_NOT_APPLIED = "prosefix didn't make the change you chose. Show details lists it; edit the note by hand.";
 
 function plainError(e: unknown): NonNullable<Run["error"]> {
 	if (e instanceof ProsefixError) return { message: PLAIN_MESSAGES[e.kind], details: e.details, kind: e.kind };
@@ -41,8 +48,11 @@ function plainError(e: unknown): NonNullable<Run["error"]> {
 interface Batch {
 	runId: string;
 	path: string;
-	/** Each answer with its question and the question's word, taken when it was answered: a re-run replaces both. */
-	items: Array<{ answer: Answer; item: ReviewItem; word: string }>;
+	/**
+	 * Each answer with its question, the question's word and the note's text, taken when it was answered: a re-run
+	 * replaces all three. The question's offsets point into that text.
+	 */
+	items: Array<{ answer: Answer; item: ReviewItem; word: string; text: string }>;
 	timer: number | null;
 }
 
@@ -83,14 +93,26 @@ export class RunController {
 	private cacheWork: Promise<unknown> = Promise.resolve();
 	private batchMs: number;
 	private saveMs: number;
+	private rerunTimeoutMs: number;
 	/** Aborted by `destroy`. It stops re-runs in flight, and later calls do nothing. */
 	private unload = new AbortController();
+	private markReady: () => void = () => undefined;
+	/**
+	 * Resolves once `load` has read the saved runs, or failed to, or the controller is destroyed. Commands that read
+	 * `runs` wait for it, so they don't answer from an empty list.
+	 */
+	readonly ready = new Promise<void>((resolve) => {
+		this.markReady = resolve;
+	});
 
 	constructor(
-		private deps: { io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number; saveMs?: number },
+		private deps: {
+			io: NoteIO; store: RunStore; prosefix: () => Promise<Prosefix>; batchMs?: number; saveMs?: number; rerunTimeoutMs?: number;
+		},
 	) {
 		this.batchMs = deps.batchMs ?? BATCH_MS;
 		this.saveMs = deps.saveMs ?? SAVE_MS;
+		this.rerunTimeoutMs = deps.rerunTimeoutMs ?? RERUN_TIMEOUT_MS;
 	}
 
 	on(event: "change", cb: () => void): () => void {
@@ -113,6 +135,7 @@ export class RunController {
 			if (this.runs.includes(run)) this.saveRun(run).catch(() => undefined);
 		}
 		this.unload.abort();
+		this.markReady();
 		for (const batch of this.batches.values()) if (batch.timer) window.clearTimeout(batch.timer);
 		this.batches.clear();
 		for (const abort of this.aborts.values()) abort.abort();
@@ -122,12 +145,16 @@ export class RunController {
 		for (const cb of [...this.listeners]) cb();
 	}
 
-	/** Adds the saved runs. A run started while they load stays. */
+	/** Adds the saved runs. A run started while they load stays. `ready` resolves when it ends, even on failure. */
 	async load(): Promise<void> {
-		const saved = await this.deps.store.loadRuns();
-		const ids = new Set(this.runs.map((r) => r.id));
-		this.runs = [...this.runs, ...saved.filter((r) => !ids.has(r.id))].slice(0, KEEP_RUNS);
-		this.emit();
+		try {
+			const saved = await this.deps.store.loadRuns();
+			const ids = new Set(this.runs.map((r) => r.id));
+			this.runs = [...this.runs, ...saved.filter((r) => !ids.has(r.id))].slice(0, KEEP_RUNS);
+			this.emit();
+		} finally {
+			this.markReady();
+		}
 	}
 
 	private find(runId: string, path?: string): { run?: Run; note?: NoteState } {
@@ -208,6 +235,8 @@ export class RunController {
 			if (failures.length > 0) throw failures[0];
 			run.skipped = summary.skipped;
 			hasEndpoint = summary.endpoint !== null;
+			// prosefix 0.3.0 has no `error`; the run then has no modelError, and modelFailure reads the questions.
+			if (summary.endpoint && "error" in summary.endpoint) run.modelError = summary.endpoint.error ?? null;
 			run.state = "done";
 		} catch (e) {
 			await applying;
@@ -225,7 +254,7 @@ export class RunController {
 		this.runs.splice(KEEP_RUNS);
 		try {
 			await this.saveRun(run);
-			await store.prune(KEEP_RUNS);
+			await store.prune(KEEP_RUNS, this.runs.map((r) => r.id));
 		} finally {
 			this.emit();
 		}
@@ -309,7 +338,8 @@ export class RunController {
 		const result = await io.write(note.path, expectedSha, output);
 		if (result === "conflict") return drop("conflict", CONFLICT);
 		if (result === "missing") return drop("error", MISSING);
-		note.written = sha256(output);
+		// An editor turns "\r\n" into "\n", so what the note holds is the editor's text when it is open.
+		note.written = sha256(io.openEditorText(note.path) ?? output);
 		return true;
 	}
 
@@ -325,7 +355,7 @@ export class RunController {
 			note.questions.splice(index, 1);
 			note.pendingKeys.push(a.key);
 			const word = note.text.slice(item.start, item.end);
-			const items = [...(batch?.items ?? []), { answer: a, item, word }];
+			const items = [...(batch?.items ?? []), { answer: a, item, word, text: note.text }];
 			this.batches.set(k, { runId, path: a.note, items, timer: batch?.timer ?? null });
 		} else {
 			// A second answer to a question that hasn't been sent yet replaces the first.
@@ -390,26 +420,36 @@ export class RunController {
 			const work = this.cacheWork.then(async () => {
 				const prosefix = await this.deps.prosefix();
 				const full = io.fullPath(note.path);
-				await prosefix.decide(batch.items.map(({ answer, item, word }) => ({
-					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
-				})));
 				const stdinText = io.openEditorText(note.path);
+				const file = stdinText === null ? await io.read(note.path).catch(() => null) : null;
+				// prosefix places an answer by its offsets in the text it re-runs on: the editor's text when the note is
+				// open, or else the file. Either may differ from the question's text in "\r\n" against "\n". The offset
+				// goes to editor positions, then into that text, past each "\r\n" in it.
+				const input = stdinText ?? file;
+				const place = (text: string, offset: number | undefined): number | undefined => {
+					if (offset === undefined) return undefined;
+					const position = editorOffset(text, offset);
+					return input?.includes("\r\n") ? fileOffset(input, position) : position;
+				};
+				const placed = batch.items.map(({ item, text }) => ({ start: place(text, item.start), end: place(text, item.end) }));
+				await prosefix.decide(batch.items.map(({ answer, item, word }, i) => ({
+					path: full, key: answer.key, choice: answer.choice, word, options: item.options, ...placed[i],
+				})), { timeoutMs: this.rerunTimeoutMs });
 				const lines: FileLine[] = [];
 				await prosefix.run(
 					runArgs(run.options, this.target(note.path, stdinText), "cached"),
 					(line) => lines.push(line),
-					{ stdin: stdinText ?? undefined, signal: this.unload.signal },
+					{ stdin: stdinText ?? undefined, signal: this.unload.signal, timeoutMs: this.rerunTimeoutMs },
 				);
-				return { line: lines[0], stdinText };
+				return { line: lines[0], stdinText, placed, input };
 			});
 			this.cacheWork = work.catch(() => undefined);
-			const { line, stdinText } = await work;
+			const { line, stdinText, placed, input } = await work;
 			if (!line) throw new ProsefixError("bad-output", "The re-run returned no file line.");
 			unpend();
-			if (note.written !== null && line.input_sha256 !== undefined && line.input_sha256 !== note.written) {
-				note.editedSinceWrite = true;
-			}
+			await this.checkEdited(note, line, stdinText);
 			await this.applyTo(run, note, line, stdinText, true);
+			this.checkApplied(note, batch, line, placed, input);
 		} catch (e) {
 			// The answers weren't applied. Their questions come back, with the reason on the note. A re-run since they
 			// were answered may have moved their words; such a question is dropped, as its next answer would send the
@@ -430,6 +470,61 @@ export class RunController {
 			else this.saveSoon(run);
 			this.emit();
 		}
+	}
+
+	/**
+	 * Marks the note edited when the re-run read other text than the plugin last wrote. An editor holds a CRLF note
+	 * with "\n" line endings, so the rule is the write's (editorHolds): the editor's text, or the file's text when the
+	 * editor shows exactly it. When the editor holds what the plugin wrote, `written` becomes the editor's hash.
+	 */
+	private async checkEdited(note: NoteState, line: FileLine, stdinText: string | null): Promise<void> {
+		const read = line.input_sha256;
+		if (note.written === null || read === undefined || read === note.written) return;
+		if (stdinText !== null && sha256(stdinText) === read) {
+			const file = await this.deps.io.read(note.path).catch(() => null);
+			if (editorHolds(stdinText, note.written, file)) {
+				note.written = read;
+				return;
+			}
+		}
+		note.editedSinceWrite = true;
+	}
+
+	/**
+	 * An answer that differs from its word must change the note. The note says so when prosefix dropped such answers
+	 * rather than look settled. It judges by what the contract guarantees, not by `decided_by`, which prosefix loses
+	 * when it merges an answer with a later change in the same place:
+	 * - prosefix's output is settled, so a cached re-run of the plugin's own text changes it only through answers. A
+	 *   re-run that changed nothing dropped every answer that changes the text.
+	 * - An answer whose question comes back open was dropped: the same key, or a question with the same word and
+	 *   options at the answer's place in the output (answeredPlace). Another question on the same words elsewhere
+	 *   doesn't count.
+	 * The details list only the dropped answers. `placed` holds each answer's offsets in `input`, the text prosefix
+	 * re-ran on. An answer whose word isn't at those offsets has no place, as in prosefix.
+	 */
+	private checkApplied(
+		note: NoteState, batch: Batch, line: FileLine, placed: Array<{ start?: number; end?: number }>, input: string | null,
+	): void {
+		if (note.status === "conflict" || note.status === "error") return;
+		const choiceText = (choice: Choice): string => (typeof choice === "string" ? choice : choice.text);
+		const wanted = batch.items.filter(({ answer, word }) => {
+			const choice = choiceText(answer.choice);
+			return choice !== KEEP && choice !== word;
+		});
+		const reopened = (i: number): boolean => {
+			const { answer, item, word } = batch.items[i] ?? {};
+			const { start, end } = placed[i] ?? {};
+			const known = start !== undefined && end !== undefined && input?.slice(start, end) === word;
+			const place = known ? answeredPlace(start, end, line.changes ?? []) : null;
+			return note.questions.some((q) => q.key === answer?.key || (place !== null && q.start !== undefined &&
+				q.end !== undefined && q.start < place.end && place.start < q.end &&
+				JSON.stringify(q.options) === JSON.stringify(item?.options) && note.text.slice(q.start, q.end) === word));
+		};
+		const dropped = wanted.filter((p) => line.status !== "changed" || reopened(batch.items.indexOf(p)));
+		if (dropped.length === 0) return;
+		note.status = "error";
+		note.reason = ANSWER_NOT_APPLIED;
+		note.details = dropped.map(({ answer, word }) => `${word} \u2192 ${choiceText(answer.choice)}`).join("\n");
 	}
 
 	/** Sends every open question that has a suggestion. Questions without one stay open. */

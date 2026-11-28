@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 // A fake prosefix for tests. It follows the plugin contract (section 2) and serves canned results from notes/*.json.
 // Environment: FAKE_PROSEFIX_STATE (state dir), _DELAY_MS (before each file line), _DOCTOR (doctor fixture name),
-// _VERSION, and _OLLAMA (set when the local Ollama endpoint should answer).
+// _WAIT_FOR (a path: each file line waits until it exists), _VERSION, _OLLAMA (set when the local Ollama endpoint
+// should answer), _DROP_ANSWERS (set to drop answered questions without applying the answers, as prosefix 0.3.0 does
+// for LanguageTool questions), _MODELS (comma-separated: the only models --check-endpoint lists), _MODEL_ERROR
+// (a model failure: questions get no suggestion, and the run reports it), _IGNORE_KEYS (comma-separated question
+// keys whose answers are dropped) and _DECIDED_BY (the decided_by of the decisions' change; "user" by default).
+// It writes prosefix 0.3.1's shapes: questions' messages built from the words, reasons saying why no model answered,
+// and the summary's endpoint.error. With FAKE_PROSEFIX_VERSION=0.3.0 it writes 0.3.0's: the fixtures' messages, and a
+// model failure only inside each question's message.
 // In the state dir, started.log gets each call's argv when it starts, and calls.log its argv and stdin when it exits.
 import { createHash } from "node:crypto";
 import {
@@ -12,9 +19,18 @@ import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.3.0";
+const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.3.1";
+const SHAPES_030 = VERSION === "0.3.0";
+const MODEL_ERROR = process.env.FAKE_PROSEFIX_MODEL_ERROR || "";
+// Answers to these question keys are dropped: their questions stay open, as prosefix does with an answer it can't place.
+const IGNORE_KEYS = new Set((process.env.FAKE_PROSEFIX_IGNORE_KEYS || "").split(",").filter(Boolean));
+// What the decisions' change says decided it. prosefix says "user", but loses it when it merges an answer with a
+// later change in the same place.
+const DECIDED_BY = process.env.FAKE_PROSEFIX_DECIDED_BY || "user";
 const STATE = process.env.FAKE_PROSEFIX_STATE || join(tmpdir(), "fake-prosefix");
 const DELAY_MS = Number(process.env.FAKE_PROSEFIX_DELAY_MS || 0);
+const DROP_ANSWERS = Boolean(process.env.FAKE_PROSEFIX_DROP_ANSWERS);
+const WAIT_FOR = process.env.FAKE_PROSEFIX_WAIT_FOR || "";
 const CACHE = join(STATE, "cache.json");
 const ENDPOINT = { url: "http://localhost:11434/v1", model: "small-1", source: "fake" };
 const SETTINGS = { target: "uk", style: "oxford", only: [], skip: [], target_source: "detected", detected: { uk: 2, us: 0 } };
@@ -36,14 +52,20 @@ function out(value) {
 	process.stdout.write(JSON.stringify(value) + "\n");
 }
 
-// Splits argv into flags (with values where they take one) and paths.
+// Splits argv into flags (with values where they take one) and paths. A flag missing its value is a usage error,
+// as argparse reports it: a message on stderr and exit 2.
 function parseArgs() {
 	const flags = {};
 	const paths = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (FLAGS_WITH_VALUE.has(a)) flags[a] = argv[++i];
-		else if (a.startsWith("--")) flags[a] = true;
+		if (FLAGS_WITH_VALUE.has(a)) {
+			if (i + 1 >= argv.length) {
+				process.stderr.write(`prosefix: error: argument ${a}: expected one argument\n`);
+				process.exit(2);
+			}
+			flags[a] = argv[++i];
+		} else if (a.startsWith("--")) flags[a] = true;
 		else paths.push(a);
 	}
 	return { flags, paths };
@@ -62,57 +84,116 @@ function lineOf(text, index) {
 }
 
 // Applies the cached decisions for one file to the fixture's output. Offsets are UTF-16 code units, as in JS strings.
-// An answer whose key matches no question here is carried over to an open question with the same word and options,
-// as prosefix does when another answer changed that question's sentence and so its key.
+// An answer whose key matches no question here is carried over to the one open question with the same word and
+// options, as prosefix does when another answer changed that question's sentence and so its key. A carried answer
+// changes the text, so prosefix runs again, at most three times, until no answer is carried over.
 function settle(note, path, llm) {
 	const decisions = readCache()[path] || {};
 	let text = note.output;
-	let shift = 0;
-	const review = [];
 	const items = [...(note.review || [])].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
-	const keys = new Set(items.filter(isQuestion).map((q) => q.key));
-	const unused = Object.entries(decisions).filter(([key, d]) => !keys.has(key) && d.word !== undefined && d.options);
-	for (const item of items) {
-		if (!isQuestion(item)) {
-			review.push(item);
-			continue;
-		}
-		let choice = decisions[item.key]?.choice;
-		if (choice === undefined) {
-			const word = text.slice(item.start + shift, item.end + shift);
-			const i = unused.findIndex(([, d]) => d.word === word && JSON.stringify(d.options) === JSON.stringify(item.options));
-			if (i >= 0) choice = unused.splice(i, 1)[0][1].choice;
-		}
-		if (choice === undefined) {
-			const q = { ...item, start: item.start + shift, end: item.end + shift };
-			if (llm === "none") {
-				q.suggestion = null;
-				q.confidence = null;
+	const review = items.filter((item) => !isQuestion(item));
+	let open = items.filter(isQuestion).map((q) => ({ ...q }));
+	const keys = new Set(open.map((q) => q.key));
+	const unused = Object.entries(decisions)
+		.filter(([key, d]) => !keys.has(key) && d.word !== undefined && d.options)
+		.map(([, d]) => d);
+
+	// Replaces the question's words with the choice and moves the offsets of the questions after it.
+	const apply = (q, choice) => {
+		open = open.filter((o) => o !== q);
+		if (DROP_ANSWERS) return;
+		const replacement = choice === "KEEP" ? text.slice(q.start, q.end) : typeof choice === "string" ? choice : choice.text;
+		text = text.slice(0, q.start) + replacement + text.slice(q.end);
+		const delta = replacement.length - (q.end - q.start);
+		for (const o of open) {
+			if (o.start >= q.end) {
+				o.start += delta;
+				o.end += delta;
 			}
-			review.push(q);
-			continue;
 		}
-		const start = item.start + shift;
-		const end = item.end + shift;
-		const replacement = choice === "KEEP" ? text.slice(start, end) : typeof choice === "string" ? choice : choice.text;
-		text = text.slice(0, start) + replacement + text.slice(end);
-		shift += replacement.length - (item.end - item.start);
+	};
+
+	for (const q of [...open]) if (decisions[q.key] && !IGNORE_KEYS.has(q.key)) apply(q, decisions[q.key].choice);
+	// Three runs at most: the first above, then up to two that carry answers over.
+	for (let pass = 0; pass < 2; pass++) {
+		let carried = false;
+		for (let i = 0; i < unused.length; i++) {
+			const d = unused[i];
+			const matches = open.filter((q) =>
+				text.slice(q.start, q.end) === d.word && JSON.stringify(q.options) === JSON.stringify(d.options));
+			if (matches.length !== 1) continue;
+			apply(matches[0], d.choice);
+			unused.splice(i--, 1);
+			carried = true;
+		}
+		if (!carried) break;
 	}
+
+	for (const q of open) {
+		if (llm === "none" || MODEL_ERROR) {
+			q.suggestion = null;
+			q.confidence = null;
+		}
+		const word = text.slice(q.start, q.end);
+		if (SHAPES_030) {
+			if (MODEL_ERROR) q.message = `'${word}': model error: ${MODEL_ERROR}`;
+		} else {
+			q.message = wordsQuestion(word, q.options);
+			if (MODEL_ERROR) q.reason = "model error";
+			// prosefix 0.3.1 gives this reason under --llm cached and none too. "only cached decisions are used" is only a
+			// summary's skipped.why.
+			else if (q.suggestion == null && (llm === "none" || llm === "cached")) q.reason = "no model configured";
+		}
+		review.push(q);
+	}
+	review.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
 	return { base: text, review };
 }
 
-// One change covering what differs between the file's text and the settled text.
+// prosefix 0.3.1's question: "Keep 'monday', or change it to 'Monday', 'Mondays', 'money' or 'today'?". An option
+// equal to the word isn't repeated.
+function wordsQuestion(word, options) {
+	const others = options.filter((o) => o !== word).map((o) => `'${o}'`);
+	const list = others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others.at(-1)}` : others[0] ?? "";
+	return `Keep '${word}', or change it to ${list}?`;
+}
+
+function isHigh(code) {
+	return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLow(code) {
+	return code >= 0xdc00 && code <= 0xdfff;
+}
+
+// One change covering what differs between `text` and `base`, with offsets into `text`. Like the plugin's
+// minimalEdit, it never starts or ends inside a surrogate pair.
 function userChange(text, base) {
 	let start = 0;
 	while (start < text.length && start < base.length && text[start] === base[start]) start++;
+	if (start > 0 && isHigh(text.charCodeAt(start - 1))) start--;
 	let tail = 0;
 	while (tail < text.length - start && tail < base.length - start && text[text.length - 1 - tail] === base[base.length - 1 - tail]) tail++;
+	if (tail > 0 && isLow(text.charCodeAt(text.length - tail))) tail--;
 	const end = text.length - tail;
 	return {
 		id: "u1", pass: "adjudicate", check: "decision", start, end, line: lineOf(text, start),
 		before: text.slice(start, end), after: base.slice(start, base.length - tail),
-		reason: "Settled by a decision.", decided_by: "user", confidence: 1.0, depends_on: [],
+		reason: "Settled by a decision.", decided_by: DECIDED_BY, confidence: 1.0, depends_on: [],
 	};
+}
+
+// The fixture's changes, then the decisions' effect as one more change, with its offsets moved back from the
+// fixture's output into the original, so every change points into the text prosefix read.
+function composedChanges(note, base) {
+	if (base === note.output) return note.changes;
+	const u1 = userChange(note.output, base);
+	// `back` is how much longer the output is than the original before the answer. A change counts when it ends
+	// before the answer's place in the original, which is its place in the output less `back`.
+	let back = 0;
+	for (const c of note.changes) if (c.end <= u1.start - back) back += c.after.length - c.before.length;
+	const start = u1.start - back;
+	return [...note.changes, { ...u1, start, end: u1.end - back, line: lineOf(note.original, start) }];
 }
 
 function fileLine(path, text, llm) {
@@ -127,7 +208,7 @@ function fileLine(path, text, llm) {
 	const { base, review } = settle(note, path, llm);
 	let changes = [];
 	if (text === base) changes = [];
-	else if (text === note.original) changes = note.changes;
+	else if (text === note.original) changes = composedChanges(note, base);
 	else changes = [userChange(text, base)];
 	return {
 		...head, status: text === base ? "unchanged" : "changed", reason: "", input_sha256: sha(text),
@@ -156,16 +237,25 @@ async function runFiles({ flags, paths }) {
 	const files = [];
 	for (const p of paths) {
 		if (p === "-") files.push({ path: flags["--stdin-filename"] || "stdin.md", text: readStdin() });
+		else if (!existsSync(p)) files.push({ path: p, missing: true });
 		else if (statSync(p).isDirectory()) for (const f of walk(p)) files.push({ path: f });
 		else files.push({ path: p });
 	}
 	for (const f of files) {
 		if (DELAY_MS) await new Promise((r) => setTimeout(r, DELAY_MS));
+		// Polled every 50 ms; a test creates the file once it has done what must happen while prosefix runs.
+		while (WAIT_FOR && !existsSync(WAIT_FOR)) await new Promise((r) => setTimeout(r, 50));
+		// prosefix 0.3.0 reports a missing path as a file line and goes on.
+		if (f.missing) {
+			out({ type: "file", path: f.path, status: "error", reason: "no such file", settings: SETTINGS });
+			continue;
+		}
 		const text = f.text ?? readFileSync(f.path, "utf8");
 		out(fileLine(f.path, text, llm));
 	}
 	out({
-		type: "summary", schema: 1, prosefix: VERSION, endpoint: ENDPOINT,
+		type: "summary", schema: 1, prosefix: VERSION,
+		endpoint: SHAPES_030 ? ENDPOINT : { ...ENDPOINT, error: MODEL_ERROR ? `custom returned HTTP 500: ${MODEL_ERROR}` : null },
 		skipped: [{ what: "languagetool", why: "not installed", fix: "brew install languagetool" }],
 	});
 }
@@ -190,10 +280,13 @@ function decide() {
 		if (d.word !== undefined && typeof d.word !== "string") return fail("word must be a string");
 		const optionsOk = Array.isArray(d.options) && d.options.every((o) => typeof o === "string");
 		if (d.options !== undefined && !optionsOk) return fail("options must be a list of strings");
+		for (const field of ["start", "end"]) {
+			if (d[field] !== undefined && !Number.isInteger(d[field])) return fail(`${field} must be an integer`);
+		}
 	}
 	const cache = readCache();
 	for (const d of input.decisions) {
-		(cache[d.path] ??= {})[d.key] = { choice: d.choice, word: d.word, options: d.options };
+		(cache[d.path] ??= {})[d.key] = { choice: d.choice, word: d.word, options: d.options, start: d.start, end: d.end };
 	}
 	writeFileSync(CACHE, JSON.stringify(cache, null, 2));
 	out({ written: input.decisions.length, caches: [CACHE] });
@@ -229,9 +322,17 @@ function checkEndpoint(flags) {
 	} else if (url.includes("bad") || (!url.includes("localhost") && !key)) {
 		error = "The server refused the key.";
 	}
+	// FAKE_PROSEFIX_MODELS replaces the list, as a LiteLLM proxy lists its models: every one with the same `created`
+	// (1677610602, the date LiteLLM reports for all of them), and maybe not the model it actually serves.
+	const listed = process.env.FAKE_PROSEFIX_MODELS?.split(",").filter(Boolean);
+	const info = listed
+		? listed.map((id) => ({ id, created: 1677610602 }))
+		// Listed oldest first, as servers often do; the plugin shows the newest first.
+		: [{ id: "large-2", created: 1700000000 }, { id: "small-1", created: 1790000000 }];
 	const result = {
 		ok: error === null, url, model,
-		models: error === null ? ["small-1", "large-2"] : [],
+		models: error === null ? info.map((m) => m.id) : [],
+		model_info: error === null ? info : [],
 		latency_ms: error === null ? 12 : null,
 		error,
 	};

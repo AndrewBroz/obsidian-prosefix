@@ -4,16 +4,17 @@ import { ItemView, MarkdownView, Notice, type WorkspaceLeaf } from "obsidian";
 import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
-import type { Choice, ReviewItem } from "../prosefix/contract";
-import { appliedCount, lazyTarget, openQuestions, type NoteState, type Run } from "../runs/model";
-import { KEEP, MAX_KEYED, renderCard } from "./card";
-import { count, noteLabel, scopeLabel } from "./labels";
+import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
+import { appliedCount, lazyTarget, modelFailure, openQuestions, type NoteState, type Run } from "../runs/model";
+import { MAX_KEYED, renderCard } from "./card";
+import { appliedSummary, count, noteLabel, scopeLabel } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
 import { EditChoiceModal, UndoConflictModal } from "./modals";
 import { ReviewAllModal } from "./review-all";
 import { SetupWizard } from "./setup";
+import { editorLineEnds, editorOffset } from "../text";
 
 export const VIEW_TYPE = "prosefix-panel";
 
@@ -63,6 +64,8 @@ export class ProsefixView extends ItemView {
 	private fadeTimer: number | null = null;
 	/** Whether each fold the user touched is open, by id, so a re-render keeps it. */
 	private folds = new Map<string, boolean>();
+	/** True while an undo runs, with its conflict dialog. */
+	private undoing = false;
 	/** Failed runs already looked at, so one failure brings setup back only once. */
 	private seenFailures = new Set<string>();
 
@@ -87,7 +90,7 @@ export class ProsefixView extends ItemView {
 		this.contentEl.tabIndex = 0;
 		this.registerDomEvent(this.contentEl, "keydown", (event) => this.onKey(event));
 		this.register(this.plugin.controller.on("change", () => this.schedule()));
-		if (this.plugin.supported) this.showSetup();
+		if (this.plugin.supported) void this.showSetup();
 		else this.contentEl.createEl("p", { cls: "prosefix-faint", text: MACOS_ONLY });
 		return Promise.resolve();
 	}
@@ -100,18 +103,18 @@ export class ProsefixView extends ItemView {
 		return Promise.resolve();
 	}
 
-	/** The guided setup. It goes straight on to the runs when nothing is missing. A wizard on screen checks again. */
-	showSetup(): void {
-		if (this.wizard) {
-			void this.wizard.render();
-			return;
-		}
+	/**
+	 * The guided setup. It goes straight on to the runs when nothing is missing. A wizard on screen checks again.
+	 * Resolves once the setup's screen is drawn.
+	 */
+	showSetup(): Promise<void> {
+		if (this.wizard) return this.wizard.render();
 		this.showingRuns = false;
 		this.contentEl.empty();
 		const el = this.contentEl.createDiv();
 		el.createDiv({ cls: "prosefix-faint", text: "Checking prosefix…" });
 		this.wizard = new SetupWizard(this.plugin, el, () => this.showRuns());
-		void this.wizard.render();
+		return this.wizard.render();
 	}
 
 	private showRuns(): void {
@@ -138,7 +141,7 @@ export class ProsefixView extends ItemView {
 			}
 			const failed = this.plugin.controller.runs.filter((r) => r.state === "failed" && !this.seenFailures.has(r.id));
 			for (const run of failed) this.seenFailures.add(run.id);
-			if (failed.some((r) => r.error?.kind && SETUP_FAILURES.has(r.error.kind))) this.showSetup();
+			if (failed.some((r) => r.error?.kind && SETUP_FAILURES.has(r.error.kind))) void this.showSetup();
 			else this.render();
 		});
 	}
@@ -150,8 +153,9 @@ export class ProsefixView extends ItemView {
 	private render(): void {
 		const el = this.contentEl;
 		const scroll = el.scrollTop;
-		// An answered card's button had focus. Focus goes back to the panel, so the keys keep working.
-		const hadFocus = el.contains(activeDocument.activeElement);
+		const focused = activeDocument.activeElement;
+		const hadFocus = el.contains(focused);
+		const focusKey = hadFocus && focused?.instanceOf(HTMLElement) && focused !== el ? this.focusKey(focused) : null;
 		el.empty();
 		this.cards.clear();
 		this.leaving.clear();
@@ -174,7 +178,27 @@ export class ProsefixView extends ItemView {
 		}
 		this.syncCurrent(false);
 		el.scrollTop = scroll;
-		if (hadFocus && !el.contains(activeDocument.activeElement)) el.focus({ preventScroll: true });
+		if (!hadFocus) return;
+		// The element that had focus is drawn again under the same key, so Tab goes on from where it was. An answered
+		// card's button is gone; focus then goes back to the panel, so the keys keep working.
+		const again = focusKey === null ? undefined : this.focusables().find((f) => this.focusKey(f) === focusKey);
+		if (again) again.focus({ preventScroll: true });
+		else el.focus({ preventScroll: true });
+	}
+
+	/** The elements Tab reaches in the panel. */
+	private focusables(): HTMLElement[] {
+		return Array.from(this.contentEl.querySelectorAll<HTMLElement>("button, a[href], summary, input, select, [tabindex]"));
+	}
+
+	/**
+	 * A key that names an element across redraws: the run, note and card it is in, its tag and its label. Runs, notes
+	 * and cards carry their ids as data attributes.
+	 */
+	private focusKey(el: HTMLElement): string {
+		const within = (attr: string): string => el.closest(`[${attr}]`)?.getAttribute(attr) ?? "";
+		const label = el.getAttribute("aria-label") ?? el.textContent ?? "";
+		return JSON.stringify([within("data-run"), within("data-note"), within("data-card"), el.tagName, label]);
 	}
 
 	private renderFixButtons(root: HTMLElement): void {
@@ -200,6 +224,7 @@ export class ProsefixView extends ItemView {
 
 	private renderOlder(root: HTMLElement, run: Run): void {
 		const details = this.fold(root, `run:${run.id}`, "prosefix-older", false);
+		details.dataset.run = run.id;
 		const summary = details.createEl("summary");
 		summary.createSpan({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
 		const open = openQuestions(run).length;
@@ -208,6 +233,7 @@ export class ProsefixView extends ItemView {
 	}
 
 	private renderRun(el: HTMLElement, run: Run, isNewest: boolean): void {
+		el.dataset.run = run.id;
 		if (isNewest) el.createDiv({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
 		this.renderStatus(el, run, isNewest);
 
@@ -245,7 +271,7 @@ export class ProsefixView extends ItemView {
 			el.createDiv({ cls: "prosefix-faint", text: `Cancelled${after}.` });
 		}
 		const applied = appliedCount(run);
-		const summary = applied > 0 ? `${count(applied, "change", "changes")} applied` : run.state === "done" ? "No changes needed" : "";
+		const summary = appliedSummary(run);
 		if (summary) {
 			const line = el.createDiv({ cls: "prosefix-applied" });
 			line.createSpan({ cls: "prosefix-check", text: "✓ " });
@@ -254,12 +280,20 @@ export class ProsefixView extends ItemView {
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
 		if (applied > 0) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
-				new ReviewAllModal(this.app, run, (path) => this.undoNote(run, path)).open();
+				this.plugin.openModal(new ReviewAllModal(this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path))));
 			});
 		}
 		if (run.notes.some(canUndoNote)) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Undo run" })
-				.addEventListener("click", () => void this.undoRun(run));
+				.addEventListener("click", () => void this.oneUndo(() => this.undoRun(run)));
+		}
+		const failure = modelFailure(run);
+		if (failure) {
+			const box = el.createDiv({ cls: "prosefix-faint" });
+			box.createDiv({
+				text: "The language model didn't answer, so there are no suggestions. Settings shows whether it is working.",
+			});
+			renderDetails(box, failure);
 		}
 		if (isNewest && run.skipped.length > 0) {
 			const box = el.createDiv({ cls: "prosefix-faint" });
@@ -269,7 +303,7 @@ export class ProsefixView extends ItemView {
 	}
 
 	private renderNote(el: HTMLElement, run: Run, note: NoteState): void {
-		const group = el.createDiv({ cls: "prosefix-note" });
+		const group = el.createDiv({ cls: "prosefix-note", attr: { "data-note": note.path } });
 		// A run on one note is titled with its name, and Undo run undoes it.
 		if (run.isFolder) {
 			const head = group.createDiv({ cls: "prosefix-note-head" });
@@ -280,7 +314,7 @@ export class ProsefixView extends ItemView {
 			});
 			if (run.state !== "running" && canUndoNote(note)) {
 				head.createEl("button", { cls: "prosefix-quiet", text: "Undo this note" })
-					.addEventListener("click", () => void this.undoNote(run, note.path));
+					.addEventListener("click", () => void this.oneUndo(() => this.undoNote(run, note.path)));
 			}
 		}
 		if (note.status === "skipped" || note.status === "error" || note.status === "conflict") {
@@ -300,7 +334,11 @@ export class ProsefixView extends ItemView {
 				open: () => {
 					this.setCurrent(id, false);
 					const { start, end } = item;
-					const span = start !== undefined && end !== undefined ? { start, end, text: note.text.slice(start, end) } : undefined;
+					// The offsets point into prosefix's output, which may keep "\r\n"; the editor holds "\n".
+					const span = start !== undefined && end !== undefined ? {
+						start: editorOffset(note.text, start), end: editorOffset(note.text, end),
+						text: editorLineEnds(note.text.slice(start, end)),
+					} : undefined;
 					void this.openNote(note.path, span);
 				},
 			});
@@ -333,11 +371,13 @@ export class ProsefixView extends ItemView {
 		if (shown !== runs[0]) foot.createDiv({ cls: "prosefix-faint", text: `For ${scopeLabel(shown, this.app.vault.getName())}` });
 		const button = foot.createEl("button", { cls: "prosefix-lazy", text: LAZY_LABEL });
 		if (run) {
-			button.addEventListener("click", () => this.plugin.acceptWithoutReview(run));
+			button.addEventListener("click", () => void this.plugin.acceptWithoutReview(run));
 		} else {
 			button.disabled = true;
 			if (asked.state !== "running") {
-				const text = asked.hasModel
+				const text = modelFailure(asked)
+					? "No suggestions: the language model didn't answer."
+					: asked.hasModel
 					? "No suggestions: the language model left these questions to you."
 					: "No suggestions: this run didn't use a language model.";
 				const why = foot.createDiv({ cls: "prosefix-faint", text });
@@ -423,7 +463,7 @@ export class ProsefixView extends ItemView {
 		if (!ref) return;
 		const { note, item } = ref;
 		const words = item.start !== undefined && item.end !== undefined ? note.text.slice(item.start, item.end) : "";
-		new EditChoiceModal(this.app, words, (text) => this.answer(id, { text })).open();
+		this.plugin.openModal(new EditChoiceModal(this.app, words, (text) => this.answer(id, { text })));
 	}
 
 	/**
@@ -455,6 +495,20 @@ export class ProsefixView extends ItemView {
 		this.contentEl.focus({ preventScroll: true });
 	}
 
+	/**
+	 * Runs one undo at a time. An undo waits for the restore before it asks about notes edited since, so a second
+	 * click meanwhile would open a second conflict dialog.
+	 */
+	private async oneUndo(undo: () => Promise<void>): Promise<void> {
+		if (this.undoing) return;
+		this.undoing = true;
+		try {
+			await undo();
+		} finally {
+			this.undoing = false;
+		}
+	}
+
 	private async undoRun(run: Run): Promise<void> {
 		const { controller } = this.plugin;
 		const { restored, conflicts } = await controller.undoRun(run.id);
@@ -478,6 +532,6 @@ export class ProsefixView extends ItemView {
 
 	/** Lists the notes edited since the run. True when the user chose to restore them anyway. */
 	private askForce(paths: string[]): Promise<boolean> {
-		return new Promise((resolve) => new UndoConflictModal(this.app, paths, resolve).open());
+		return new Promise((resolve) => this.plugin.openModal(new UndoConflictModal(this.app, paths, resolve)));
 	}
 }

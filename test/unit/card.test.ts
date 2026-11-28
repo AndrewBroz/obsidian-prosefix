@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewItem } from "../../src/prosefix/contract";
-import { cardText, optionLabel, suggestionText } from "../../src/ui/card";
+import { cardText, isLogMessage, optionLabel, suggestionText } from "../../src/ui/card";
 
 function question(over: Partial<ReviewItem>): ReviewItem {
 	return { pass: "stylefix", line: 2, kind: "undecided", check: "ambiguous", message: "licence or license?", ...over };
@@ -15,6 +15,13 @@ describe("suggestionText", () => {
 	it("leaves out what is missing", () => {
 		expect(suggestionText(question({ suggestion: "licence", reason: "", confidence: null }), "")).toBe("Suggested: licence");
 		expect(suggestionText(question({ suggestion: "licence", confidence: 0.5 }), "")).toBe("Suggested: licence (50% sure)");
+	});
+
+	it("never shows why no model answered as the suggestion's reason", () => {
+		for (const reason of ["no model configured", "model error"]) {
+			expect(suggestionText(question({ suggestion: "licence", reason, confidence: null }), "")).toBe("Suggested: licence");
+			expect(suggestionText(question({ suggestion: null, reason, confidence: null }), "")).toBeNull();
+		}
 	});
 
 	it("words KEEP plainly, with its reason", () => {
@@ -43,25 +50,62 @@ describe("cardText", () => {
 	const RULE = "In British English, ‘licence’ is the noun (a driving licence) and ‘license’ is the verb (licensed to sell).";
 
 	it("shows the question and its rule", () => {
-		expect(cardText(question({ explain: RULE }))).toEqual({ question: "licence or license?", explain: RULE });
-		expect(cardText(question({ explain: `  ${RULE}\n` })).explain).toBe(RULE);
+		expect(cardText(question({ explain: RULE }), "")).toEqual({ question: "licence or license?", explain: RULE });
+		expect(cardText(question({ explain: `  ${RULE}\n` }), "").explain).toBe(RULE);
 	});
 
 	it("falls back to the message, with the generic question above it", () => {
 		const fallback = { question: "Which is right here?", explain: "licence or license?" };
-		expect(cardText(question({}))).toEqual(fallback);
-		expect(cardText(question({ explain: "  " }))).toEqual(fallback);
+		expect(cardText(question({}), "")).toEqual(fallback);
+		expect(cardText(question({ explain: "  " }), "")).toEqual(fallback);
 	});
 
 	it("doesn't show the same text twice", () => {
-		expect(cardText(question({ explain: "licence or license?" }))).toEqual({
+		expect(cardText(question({ explain: "licence or license?" }), "")).toEqual({
 			question: "Which is right here?", explain: "licence or license?",
 		});
 	});
 
 	it("has no rule block when there is nothing to say", () => {
-		expect(cardText(question({ message: " ", explain: "" }))).toEqual({ question: "Which is right here?", explain: null });
-		expect(cardText(question({ message: "", explain: RULE }))).toEqual({ question: "Which is right here?", explain: RULE });
+		expect(cardText(question({ message: " ", explain: "" }), "")).toEqual({ question: "Which is right here?", explain: null });
+		expect(cardText(question({ message: "", explain: RULE }), "")).toEqual({ question: "Which is right here?", explain: RULE });
+	});
+	// Messages as prosefix 0.3.0 writes them: notes for a log, never a card's question.
+	const text = "The team received the license on monday, and we packed tents, stoves and maps.";
+	const at = (word: string) => ({ start: text.indexOf(word), end: text.indexOf(word) + word.length });
+
+	it("never shows a log message as the question", () => {
+		const down = "'license': model error: custom returned HTTP 500: {\"error\":{\"message\":\"litellm\"}}";
+		const rule = "license must be spelled with a 'c' when used as a noun in British English. Use 'licence'.";
+		expect(cardText(question({ ...at("license"), message: down, options: ["licence"], explain: rule }), text))
+			.toEqual({ question: "Change \u201clicense\u201d to \u201clicence\u201d?", explain: rule });
+		expect(cardText(question({ ...at("license"), message: "'license': no model configured", options: ["licence"] }), text))
+			.toEqual({ question: "Change \u201clicense\u201d to \u201clicence\u201d?", explain: null });
+	});
+
+	it("builds the question from the words", () => {
+		const two = question({ ...at("license"), message: "'license': no model configured", options: ["license", "licence"] });
+		expect(cardText(two, text).question).toBe("\u201clicense\u201d or \u201clicence\u201d?");
+		const many = question({ ...at("monday"), message: "'monday': no model configured", options: ["Monday", "Mondays", "money", "today"] });
+		expect(cardText(many, text).question).toBe("Which word fits here?");
+		const phrase = question({ ...at("tents, stoves and maps"), message: "x: no model configured", options: ["tents, stoves, and maps"] });
+		expect(cardText(phrase, text).question).toBe("Which is right here?");
+	});
+
+	it("builds prosefix 0.3.1's word question itself, so both versions' cards read alike", () => {
+		const two = question({ ...at("license"), message: "Keep 'license', or change it to 'licence'?", options: ["licence", "license"] });
+		expect(cardText(two, text)).toEqual({ question: "\u201clicence\u201d or \u201clicense\u201d?", explain: null });
+		const comma = question({
+			...at("tents, stoves and maps"), message: "Keep 'tents, stoves and maps', or change it to 'tents, stoves, and maps'?",
+			options: ["tents, stoves, and maps"], explain: RULE,
+		});
+		expect(cardText(comma, text)).toEqual({ question: "Which is right here?", explain: RULE });
+	});
+
+	it("tells log messages from questions", () => {
+		expect(isLogMessage("'monday': no model configured")).toBe(true);
+		expect(isLogMessage("'license': model error: custom returned HTTP 500")).toBe(true);
+		expect(isLogMessage("licence or license?")).toBe(false);
 	});
 });
 

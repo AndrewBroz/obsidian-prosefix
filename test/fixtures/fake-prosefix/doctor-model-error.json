@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "prosefix": "0.3.0",
+  "python": "3.12.7",
+  "tools": [
+    {
+      "name": "vale",
+      "found": true,
+      "version": "3.9.1",
+      "path": "/opt/homebrew/bin/vale",
+      "adds": "variety, guide, ambiguous, numbers",
+      "fix": "brew install vale"
+    },
+    {
+      "name": "languagetool",
+      "found": false,
+      "version": null,
+      "path": null,
+      "adds": "mechanical, adjudicated",
+      "fix": "brew install languagetool"
+    },
+    {
+      "name": "typos",
+      "found": true,
+      "version": "1.26.0",
+      "path": "/opt/homebrew/bin/typos",
+      "adds": "typos",
+      "fix": "brew install typos-cli"
+    }
+  ],
+  "endpoint": {
+    "found": false,
+    "url": "https://llm.example.test/v1",
+    "model": "served-model",
+    "source": "~/.config/prosefix/config.toml",
+    "error": "the API key variable PROSEFIX_LLM_API_KEY is not set"
+  },
+  "config_file": "/Users/x/.config/prosefix/config.toml",
+  "settings_file": null
+}

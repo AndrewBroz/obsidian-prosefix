@@ -1,0 +1,53 @@
+{
+  "original": "a b cd.\n",
+  "output": "aaaa b cdx.\n",
+  "changes": [
+    {
+      "id": "s1",
+      "pass": "stylefix",
+      "check": "Test.Longer",
+      "start": 0,
+      "end": 1,
+      "line": 1,
+      "before": "a",
+      "after": "aaaa",
+      "reason": "longer",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "s2",
+      "pass": "stylefix",
+      "check": "Test.Longer",
+      "start": 4,
+      "end": 6,
+      "line": 1,
+      "before": "cd",
+      "after": "cdx",
+      "reason": "longer",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "c or b?",
+      "start": 5,
+      "end": 6,
+      "options": [
+        "c",
+        "b"
+      ],
+      "suggestion": null,
+      "confidence": null,
+      "reason": "",
+      "key": "9d4b2e6a0c8f1a3e5b7d9c2f"
+    }
+  ]
+}

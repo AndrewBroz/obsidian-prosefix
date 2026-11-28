@@ -1,11 +1,11 @@
 import { browser, expect } from "@wdio/globals";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { afterEach, before, beforeEach, describe, it } from "mocha";
+import { afterEach, beforeEach, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, runCommand, settle, useFakeProsefix,
+	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, reloadPlugin, runCommand, settle, useFakeProsefix,
 } from "../helpers";
 
 // Runs on the fixture folder Drafts/ against the fake prosefix, and answers its questions in the panel. Each test
@@ -37,7 +37,10 @@ function fixture(name: string): Fixture {
 const ESSAY = fixture("essay");
 const NOTES = fixture("notes");
 /** The vault's texts of the notes the fake changes. */
-const ORIGINALS: Record<string, string> = { "Drafts/essay.md": ESSAY.original, "Drafts/notes.md": NOTES.original };
+const CRLF = fixture("crlf");
+const ORIGINALS: Record<string, string> = {
+	"Drafts/essay.md": ESSAY.original, "Drafts/notes.md": NOTES.original, "CRLF/crlf.md": CRLF.original,
+};
 
 /** The newest run: the one the panel shows first, outside the "Older runs" folds. */
 const NEWEST = ".prosefix-panel .prosefix-runs > .prosefix-run";
@@ -110,6 +113,11 @@ async function setEssayEditor(text: string) {
 	}, text);
 }
 
+/** Waits for a notice. Undo shows its notice after it has saved the run, a moment after the note is restored. */
+async function noticeShown(text: string) {
+	await browser.waitUntil(async () => (await notices()).includes(text), { timeoutMsg: `no notice "${text}"` });
+}
+
 /** The open questions' keys in the newest run. */
 async function openKeys(): Promise<string[]> {
 	return browser.executeObsidian(({ app }, id) => {
@@ -119,7 +127,8 @@ async function openKeys(): Promise<string[]> {
 }
 
 describe("Runs", function() {
-	before(async function() {
+	// Each test runs without the run dialog, unless it turns it on itself.
+	beforeEach(async function() {
 		await captureConsole();
 		await browser.executeObsidian(({ app }, id) => {
 			const plugin = (app as unknown as Host).plugins.plugins[id];
@@ -208,9 +217,8 @@ describe("Runs", function() {
 			explain: await el.$(".prosefix-card-explain").getText(),
 			options: await el.$$(".prosefix-option span:last-child").map((o) => o.getText()),
 		}));
-		expect(cards.map((c) => c.question)).toEqual([
-			"Comma before ‘and’?", "Comma inside or outside the quote?", "‘The the’: a doubled word?",
-		]);
+		// prosefix 0.3.1 builds each message from the words; the card builds its own question from them instead.
+		expect(cards.map((c) => c.question)).toEqual(["Which is right here?", "Which is right here?", "Which word fits here?"]);
 		expect(cards.map((c) => c.explain)).toEqual([
 			expect.stringContaining("Oxford style puts a comma before the last item"),
 			expect.stringContaining("In British English, a comma goes inside the closing quote"),
@@ -220,6 +228,132 @@ describe("Runs", function() {
 		expect(cards.map((c) => c.options)).toEqual([
 			["stoves, and"], ["…weekend”, and…", "…weekend,” and…"], ["The guide…"],
 		]);
+	});
+
+	it("says when the language model didn't answer, with prosefix's error behind Show details", async function() {
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")), { FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
+		await fixDrafts();
+		const box = await byText(`${NEWEST} .prosefix-faint`, "The language model didn't answer");
+		expect(await box.$("details pre").getProperty("textContent")).toBe("custom returned HTTP 500: Cannot connect");
+		// The cards have no Suggested line: their reason, "model error", isn't a model's reason.
+		expect(await browser.$$(`${NEWEST} .prosefix-card-suggestion`).length).toBe(0);
+	});
+
+	it("says no changes are applied yet while questions are open", async function() {
+		const fixEssay = async () => {
+			const before = await newestId();
+			await browser.executeObsidian(async ({ app }, id) => {
+				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts/essay.md", isFolder: false });
+			}, PLUGIN_ID);
+			await nextRunEnds(before);
+		};
+		await fixEssay();
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 2 changes applied");
+		// The second run finds nothing to change, and the same questions open.
+		await fixEssay();
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ No changes applied yet");
+		expect(await openKeys()).toContain(PRACTISE_KEY);
+	});
+
+	it("claims no success for a note prosefix couldn't check", async function() {
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts/broken.md", isFolder: false });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		await expect(browser.$(`${NEWEST} .prosefix-note-status.mod-error`)).toExist();
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).not.toExist();
+	});
+
+	it("keeps focus on the same button while a folder run redraws the panel", async function() {
+		// One note every 400 ms, so the panel redraws several times while the button has focus.
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")), { FAKE_PROSEFIX_DELAY_MS: "400" });
+		const before = await newestId();
+		await browser.executeObsidian(({ app }, id) => {
+			void (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts", isFolder: true });
+		}, PLUGIN_ID);
+		const cancel = `${NEWEST} .prosefix-run-status button`;
+		await browser.$(cancel).waitForExist();
+		// Focus as Tab gives it; a click would cancel the run.
+		await browser.execute((selector) => document.querySelector<HTMLElement>(selector)?.focus(), cancel);
+		await browser.waitUntil(() => browser.executeObsidian(({ app }, id) =>
+			((app as unknown as Host).plugins.plugins[id]?.controller.runs[0] as unknown as { done: number }).done >= 2, PLUGIN_ID),
+		{ timeoutMsg: "the run didn't reach its second note" });
+		await settle();
+		expect(await browser.execute(() => document.activeElement?.textContent)).toBe("Cancel");
+		await nextRunEnds(before);
+	});
+
+	it("wraps a long option within a narrow panel", async function() {
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Rules/long.md", isFolder: false });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		// About the narrowest a sidebar gets.
+		const fit = await browser.execute(() => {
+			const panel = document.querySelector<HTMLElement>(".prosefix-panel");
+			if (!panel) return null;
+			panel.style.width = "300px";
+			const card = panel.querySelector(".prosefix-runs > .prosefix-run .prosefix-card");
+			const option = card?.querySelector<HTMLElement>("button.prosefix-option");
+			const key = option?.querySelector(".prosefix-key");
+			const label = option?.querySelector("span:last-child");
+			if (!card || !option || !key || !label) return null;
+			const result = {
+				inside: option.getBoundingClientRect().right <= card.getBoundingClientRect().right + 0.5,
+				notCut: option.scrollWidth <= option.clientWidth,
+				wraps: label.getBoundingClientRect().height > key.getBoundingClientRect().height * 1.5,
+				keyOnFirstLine: Math.abs(key.getBoundingClientRect().top - label.getBoundingClientRect().top) < 2,
+				text: label.textContent,
+			};
+			panel.style.width = "";
+			return result;
+		});
+		expect(fit).toEqual({
+			inside: true, notCut: true, wraps: true, keyOnFirstLine: true, text: "We bought bread, cheese, and wine for the",
+		});
+	});
+
+	it("closes its modals when it unloads, and the run waiting on its dialog ends", async function() {
+		await fixDrafts();
+		// Review all, then the run dialog over it.
+		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
+		await browser.$(".modal.prosefix-review-modal").waitForExist();
+		await browser.executeObsidian(({ app }, id) => {
+			const plugin = (app as unknown as Host).plugins.plugins[id];
+			if (!plugin) return;
+			plugin.settings.showRunDialog = true;
+			const w = window as unknown as { e2eFixEnded?: boolean };
+			w.e2eFixEnded = false;
+			void plugin.fix({ path: "Drafts/essay.md", isFolder: false }).then(() => (w.e2eFixEnded = true));
+		}, PLUGIN_ID);
+		await byText(".modal-container .modal-title", "Fix essay.md");
+		expect(await browser.$$(".modal-container").length).toBe(2);
+		await reloadPlugin();
+		await browser.$(".modal-container").waitForExist({ reverse: true });
+		expect(await browser.execute(() => (window as unknown as { e2eFixEnded?: boolean }).e2eFixEnded)).toBe(true);
+	});
+
+	it("opens one run dialog for two quick requests", async function() {
+		await browser.executeObsidian(({ app }, id) => {
+			const plugin = (app as unknown as Host).plugins.plugins[id];
+			if (!plugin) return;
+			plugin.settings.showRunDialog = true;
+			void plugin.fix({ path: "Drafts/essay.md", isFolder: false });
+			void plugin.fix({ path: "Drafts/essay.md", isFolder: false });
+		}, PLUGIN_ID);
+		const before = await newestId();
+		await browser.$(".modal-container .modal-title").waitForExist();
+		await settle(500);
+		expect(await browser.$$(".modal-container").length).toBe(1);
+		await browser.keys("Escape");
+		await browser.$(".modal-container").waitForExist({ reverse: true });
+		await browser.executeObsidian(({ app }, id) => {
+			const plugin = (app as unknown as Host).plugins.plugins[id];
+			if (plugin) plugin.settings.showRunDialog = false;
+		}, PLUGIN_ID);
+		expect(await newestId()).toBe(before);
 	});
 
 	it("Edit… stores your own words", async function() {
@@ -245,7 +379,7 @@ describe("Runs", function() {
 		// essay's practise question has no suggestion, so it alone stays.
 		expect(await openKeys()).toEqual([PRACTISE_KEY]);
 		const cards = await browser.$$(`${NEWEST} .prosefix-card`).map((el) => el.$(".prosefix-card-question").getText());
-		expect(cards).toEqual(["practice or practise?"]);
+		expect(cards).toEqual(["“practice” or “practise”?"]);
 		expect(await notices()).toContain("1 question had no suggestion and is still open.");
 		// essay uses "license" as a noun, and its suggestion "licence" changes the text. notes' suggestion keeps its word.
 		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output.replace("a license for", "a licence for"));
@@ -260,7 +394,26 @@ describe("Runs", function() {
 			timeoutMsg: "essay.md was not restored",
 		});
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.original);
-		expect(await notices()).toContain("Restored 2 notes.");
+		await noticeShown("Restored 2 notes.");
+	});
+
+	it("asks once about an edited note when Undo run is clicked twice", async function() {
+		await fixDrafts();
+		// essay.md is edited after the run, so undoing it asks first.
+		await browser.executeObsidian(async ({ app }) => {
+			const file = app.vault.getFileByPath("Drafts/essay.md");
+			if (file) await app.vault.process(file, (text) => `${text}Edited after the run.\n`);
+		});
+		const undo = await byText(`${NEWEST} .prosefix-run-actions button`, "Undo run");
+		await browser.execute((el) => {
+			el.click();
+			el.click();
+		}, undo as unknown as HTMLElement);
+		await browser.$(".modal-container").waitForExist();
+		await settle(500);
+		expect(await browser.$$(".modal-container").length).toBe(1);
+		await browser.keys("Escape");
+		await browser.$(".modal-container").waitForExist({ reverse: true });
 	});
 
 	it("review all lists the changes", async function() {
@@ -305,14 +458,15 @@ describe("Runs", function() {
 		await browser.waitUntil(async () => (await noteText("Drafts/essay.md")) === typed, {
 			timeoutMsg: "the editor doesn't hold the text the run read",
 		});
-		expect(await notices()).toContain("Restored 1 note.");
+		await noticeShown("Restored 1 note.");
 		await setEssayEditor(ESSAY.original);
 	});
 
 	it("leaves an open note alone when it is typed in during the run", async function() {
 		const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
-		// The fake waits 3 s before its file line: time to type after prosefix has the note's text.
-		await useFakeProsefix(state, { FAKE_PROSEFIX_DELAY_MS: "3000" });
+		// The fake holds its file line until `go` exists, so the typing lands after prosefix has read the note.
+		const go = path.join(state, "go");
+		await useFakeProsefix(state, { FAKE_PROSEFIX_WAIT_FOR: go });
 		await openNote("Drafts/essay.md", "source");
 		const before = await newestId();
 		await runCommand("fix-current-note");
@@ -321,6 +475,7 @@ describe("Runs", function() {
 		});
 		const edited = `Edited. ${ESSAY.original}`;
 		await setEssayEditor(edited);
+		writeFileSync(go, "");
 		await nextRunEnds(before);
 
 		expect(await noteText("Drafts/essay.md")).toBe(edited);
@@ -329,5 +484,42 @@ describe("Runs", function() {
 		);
 		// The next test starts from the file's text, so the editor doesn't save the edit later.
 		await setEssayEditor(ESSAY.original);
+	});
+
+	it("undoes a CRLF note opened and answered after the run, with no conflict", async function() {
+		// The note is closed during the run, so the file gets the CRLF output.
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "CRLF", isFolder: true });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		await openNote("CRLF/crlf.md", "source");
+		const crlfCard = `${NEWEST} .prosefix-card[data-card$="|CRLF/crlf.md|5c2e8a0d4b6f1e3a7c9d0b2f"]`;
+		await (await byText(`${crlfCard} button.prosefix-option`, "licence")).click();
+		await idle();
+		expect(await noteText("CRLF/crlf.md")).toContain("has a licence here");
+		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Undo run")).click();
+		await noticeShown("Restored 1 note.");
+		expect(await browser.$$(".modal-container").length).toBe(0);
+		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.original.replace(/\r\n/g, "\n"));
+	});
+
+	it("fixes a CRLF note open in an editor, and marks its words past the first line", async function() {
+		await openNote("CRLF/crlf.md", "source");
+		// The editor holds the note with "\n" line endings; the file keeps "\r\n" until the editor saves.
+		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.original.replace(/\r\n/g, "\n"));
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "CRLF", isFolder: true });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("✓ 1 change applied");
+		await expect(browser.$(`${NEWEST} .prosefix-note-status`)).not.toExist();
+		expect(await noteText("CRLF/crlf.md")).toBe(CRLF.output.replace(/\r\n/g, "\n"));
+
+		await browser.$(`${NEWEST} .prosefix-card[data-card$="|CRLF/crlf.md|5c2e8a0d4b6f1e3a7c9d0b2f"] .prosefix-card-question`).click();
+		const highlight = browser.$(".workspace-leaf .prosefix-highlight");
+		await highlight.waitForExist();
+		await expect(highlight).toHaveText("license");
 	});
 });

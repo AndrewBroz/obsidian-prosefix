@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FileLine } from "../../src/prosefix/contract";
 import { Prosefix, ProsefixError } from "../../src/prosefix/cli";
 import { runArgs, type RunOptions } from "../../src/prosefix/args";
@@ -47,7 +47,7 @@ async function rejection(p: Promise<unknown>): Promise<ProsefixError> {
 
 describe("Prosefix", () => {
 	it("reads the version", async () => {
-		expect(await fake().pf.version()).toBe("0.3.0");
+		expect(await fake().pf.version()).toBe("0.3.1");
 	});
 
 	it("streams file lines and resolves the summary", async () => {
@@ -152,6 +152,36 @@ describe("Prosefix", () => {
 		const pf = new Prosefix("/nonexistent/prosefix", process.env);
 		expect((await rejection(pf.run([], () => undefined))).kind).toBe("not-found");
 		expect((await rejection(pf.version())).kind).toBe("not-found");
+	});
+
+	it("does not arm the kill timer for a child that never started", async () => {
+		const spy = vi.spyOn(window, "setTimeout");
+		try {
+			const pf = new Prosefix("/nonexistent/prosefix", process.env);
+			expect((await rejection(pf.run([], () => undefined))).kind).toBe("not-found");
+			expect(spy.mock.calls.some(([, ms]) => ms === 2000)).toBe(false);
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it("stops a run that takes longer than its timeout", async () => {
+		const pidFile = join(tempDir(), "pid");
+		const exe = script(`echo $$ > ${pidFile}\necho 'still thinking' >&2\nwhile true; do sleep 0.1; done`);
+		const started = Date.now();
+		const e = await rejection(new Prosefix(exe, process.env).run(["--llm", "cached"], () => undefined, { timeoutMs: 300 }));
+		expect(e.kind).toBe("timed-out");
+		expect(e.details).toContain("0.3 s");
+		expect(e.details).toContain("--llm cached");
+		expect(Date.now() - started).toBeLessThan(2000);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow();
+	});
+
+	it("stops a decide that takes longer than its timeout", async () => {
+		const exe = script(`cat > /dev/null\nwhile true; do sleep 0.1; done`);
+		const e = await rejection(new Prosefix(exe, process.env).decide([{ path: "/a.md", key: "k", choice: "x" }], { timeoutMs: 300 }));
+		expect(e.kind).toBe("timed-out");
 	});
 
 	it("decides, then a cached re-run applies the answer", async () => {

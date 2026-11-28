@@ -384,6 +384,9 @@ button.prosefix-quiet:hover {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-2-3);
+	/* A long word or phrase wraps inside the card rather than run past the panel's edge. */
+	min-width: 0;
+	overflow-wrap: anywhere;
 	padding: var(--size-4-3);
 	border-left: 2px solid transparent;
 	border-radius: var(--radius-m);
@@ -476,11 +479,24 @@ button.prosefix-quiet:hover {
 	padding: var(--size-2-1) var(--size-2-2);
 }
 
+/*
+ * Obsidian's buttons keep one line at a fixed height. An option can be a whole clause, so it wraps within the panel
+ * instead, and its number stays on the first line.
+ */
 button.prosefix-option {
 	gap: var(--size-2-3);
+	align-items: flex-start;
+	height: auto;
+	max-width: 100%;
 	padding: var(--size-2-2) var(--size-4-2);
 	border-radius: var(--radius-s);
 	font-size: var(--font-ui-small);
+	text-align: start;
+	white-space: normal;
+}
+
+button.prosefix-option > span {
+	min-width: 0;
 }
 
 button.prosefix-option.mod-suggested,
@@ -500,6 +516,7 @@ button.prosefix-quiet.mod-suggested:focus-visible {
 }
 
 .prosefix-key {
+	flex: none;
 	color: var(--text-faint);
 	font-variant-numeric: tabular-nums;
 }
@@ -597,6 +614,7 @@ button.prosefix-lazy {
 .prosefix-change {
 	display: flex;
 	flex-wrap: wrap;
+	overflow-wrap: anywhere;
 	align-items: baseline;
 	gap: var(--size-4-2);
 	font-family: var(--font-text);
@@ -621,6 +639,7 @@ button.prosefix-lazy {
 }
 
 .prosefix-conflicts {
+	overflow-wrap: anywhere;
 	font-family: var(--font-interface);
 	user-select: text;
 }

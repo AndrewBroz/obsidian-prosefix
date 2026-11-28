@@ -26,6 +26,9 @@ describe("plainReason", () => {
 		expect(plainReason("error", "not UTF-8 text: invalid start byte").message).toContain("UTF-8");
 		expect(plainReason("error", "cannot read: Permission denied").message).toContain("couldn't open");
 		expect(plainReason("skipped", "excluded by /v/.prosefix.toml").message).toContain("excludes this note");
+		expect(plainReason("error", "no such file")).toEqual({
+			message: "This note isn't there any more. Run prosefix again on the folder.", details: "no such file",
+		});
 	});
 
 	it("falls back to a plain sentence with the raw reason in details", () => {

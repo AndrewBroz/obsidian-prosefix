@@ -2,7 +2,10 @@
 
 export interface NoteIO {
 	read(path: string): Promise<string>;
-	/** Writes `text` only when the note's current text hashes to `expectedSha`. */
+	/**
+	 * Writes `text` only when the note's current text hashes to `expectedSha` (see editorHolds in text.ts for a note open
+	 * in an editor).
+	 */
 	write(path: string, expectedSha: string, text: string): Promise<"written" | "conflict" | "missing">;
 	/** The absolute path prosefix reads. */
 	fullPath(path: string): string;

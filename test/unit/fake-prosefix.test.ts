@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -57,7 +58,7 @@ function fileLines(stdout: string): FileLine[] {
 describe("fake prosefix", () => {
 	it("is executable", () => {
 		expect(statSync(FAKE).mode & 0o111).not.toBe(0);
-		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.3.0");
+		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.3.1");
 		expect(run(["--version"], { env: { FAKE_PROSEFIX_VERSION: "0.4.1" } }).stdout.trim()).toBe("prosefix 0.4.1");
 	});
 
@@ -78,7 +79,8 @@ describe("fake prosefix", () => {
 		const summary = out[out.length - 1] as SummaryLine;
 		expect(summary.type).toBe("summary");
 		expect(summary.schema).toBe(1);
-		expect(summary.prosefix).toBe("0.3.0");
+		expect(summary.prosefix).toBe("0.3.1");
+		expect(summary.endpoint).toEqual({ url: "http://localhost:11434/v1", model: "small-1", source: "fake", error: null });
 		expect(summary.skipped[0]).toEqual({ what: "languagetool", why: "not installed", fix: "brew install languagetool" });
 	});
 
@@ -91,7 +93,8 @@ describe("fake prosefix", () => {
 		const first = essay?.review?.filter(isQuestion)[0];
 		expect(first?.suggestion).toBe("licence");
 		expect(essay?.review?.filter(isQuestion)[1]?.suggestion).toBeNull();
-		expect(essay?.input_sha256).toMatch(/^[0-9a-f]{64}$/);
+		const original = (JSON.parse(readFileSync(join(FAKE_DIR, "notes", "essay.json"), "utf8")) as { original: string }).original;
+		expect(essay?.input_sha256).toBe(createHash("sha256").update(original, "utf8").digest("hex"));
 	});
 
 	it("gives every question a rule, for each kind of question", () => {
@@ -103,6 +106,29 @@ describe("fake prosefix", () => {
 			["ambiguous", "ambiguous", "ambiguous", "doubled-word", "punctuation", "serial-comma"],
 		);
 		for (const q of questions) expect(q.explain?.trim()).toBeTruthy();
+	});
+
+	it("writes prosefix 0.3.1's messages and reasons, and 0.3.0's with FAKE_PROSEFIX_VERSION=0.3.0", () => {
+		const dir = vault();
+		const questions = (env: Record<string, string>, args: string[] = []) => {
+			const out = lines(run(["--json-lines", ...args, join(dir, "essay.md")], { env }).stdout);
+			const file = out[0] as FileLine;
+			return { questions: file.review?.filter(isQuestion) ?? [], summary: out[1] as SummaryLine };
+		};
+		const now = questions({});
+		expect(now.questions.map((q) => q.message)).toEqual([
+			"Keep 'license', or change it to 'licence'?", "Keep 'practise', or change it to 'practice'?",
+		]);
+		expect(questions({}, ["--llm", "cached"]).questions.map((q) => q.reason)).toEqual(["noun sense", "no model configured"]);
+		const failed = questions({ FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
+		expect(failed.questions.map((q) => [q.suggestion, q.reason])).toEqual([[null, "model error"], [null, "model error"]]);
+		expect(failed.summary.endpoint?.error).toBe("custom returned HTTP 500: Cannot connect");
+
+		const old = questions({ FAKE_PROSEFIX_VERSION: "0.3.0" });
+		expect(old.questions.map((q) => q.message)).toEqual(["licence or license?", "practice or practise?"]);
+		expect(old.summary.endpoint).not.toHaveProperty("error");
+		const oldFailed = questions({ FAKE_PROSEFIX_VERSION: "0.3.0", FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
+		expect(oldFailed.questions[0]?.message).toBe("'license': model error: Cannot connect");
 	});
 
 	it("drops suggestions with --llm none", () => {
@@ -215,7 +241,7 @@ describe("fake prosefix", () => {
 		const state = tempDir();
 		const path = join(dir, "essay.md");
 		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
-		const practise = first?.review?.filter(isQuestion).find((q) => q.message.startsWith("practice"));
+		const practise = first?.review?.filter(isQuestion).find((q) => q.options?.includes("practise"));
 		// An answer saved under a key the note no longer has, as when another answer changed the sentence.
 		const moved = { path, key: "old-key", choice: "practice", word: "practise", options: ["practice", "practise"] };
 		const other = { path, key: "older-key", choice: "license", word: "licence", options: ["licence", "colour"] };
@@ -226,7 +252,7 @@ describe("fake prosefix", () => {
 		expect(left.map((q) => q.key)).not.toContain(practise?.key);
 		expect(second?.output).toContain("Please practice the speech");
 		// Options that differ don't match, so the licence question stays open.
-		expect(left.map((q) => q.message)).toEqual(["licence or license?"]);
+		expect(left.map((q) => q.message)).toEqual(["Keep 'license', or change it to 'licence'?"]);
 	});
 
 	it("setup without a key keeps the saved key for the same URL only", () => {
@@ -249,7 +275,7 @@ describe("fake prosefix", () => {
 		run(["--setup", "--url", url, "--key-stdin", "--json"], { input: "sk-secret\n", state });
 		const keyed = run(["--check-endpoint", "--json", "--url", url], { state });
 		expect(keyed.status).toBe(0);
-		expect((JSON.parse(keyed.stdout) as EndpointCheck).models).toEqual(["small-1", "large-2"]);
+		expect((JSON.parse(keyed.stdout) as EndpointCheck).models).toEqual(["large-2", "small-1"]);
 		expect(run(["--check-endpoint", "--json", "--url", "https://other.example.com/v1"], { state }).status).toBe(1);
 	});
 
@@ -268,6 +294,20 @@ describe("fake prosefix", () => {
 		expect(report.endpoint.found).toBe(false);
 	});
 
+	it("doctor can report a model it can't use", () => {
+		const out = run(["--doctor", "--json"], { env: { FAKE_PROSEFIX_DOCTOR: "doctor-model-error" } });
+		const { endpoint } = JSON.parse(out.stdout) as DoctorReport;
+		expect(endpoint).toMatchObject({ found: false, url: "https://llm.example.test/v1", model: "served-model" });
+		expect(endpoint.error).toBeTruthy();
+	});
+
+	it("check-endpoint lists only FAKE_PROSEFIX_MODELS, all with one date", () => {
+		const env = { FAKE_PROSEFIX_MODELS: "stale-model,other" };
+		const check = JSON.parse(run(["--check-endpoint", "--json", "--url", "http://localhost:1234/v1"], { env }).stdout) as EndpointCheck;
+		expect(check.models).toEqual(["stale-model", "other"]);
+		expect(new Set(check.model_info?.map((m) => m.created))).toEqual(new Set([1677610602]));
+	});
+
 	it("check-endpoint reads the key from stdin", () => {
 		const state = tempDir();
 		const res = run(["--check-endpoint", "--json", "--url", "https://api.example.com/v1", "--key-stdin"], {
@@ -276,7 +316,7 @@ describe("fake prosefix", () => {
 		});
 		expect(res.status).toBe(0);
 		const check = JSON.parse(res.stdout) as EndpointCheck;
-		expect(check).toMatchObject({ ok: true, models: ["small-1", "large-2"], latency_ms: 12, error: null });
+		expect(check).toMatchObject({ ok: true, models: ["large-2", "small-1"], latency_ms: 12, error: null });
 		const log = readFileSync(join(state, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { argv: string[]; stdin: string });
 		expect(log).toHaveLength(1);
 		expect(log[0]?.argv.join(" ")).not.toContain("sk-secret");
@@ -334,6 +374,95 @@ describe("fake prosefix", () => {
 		expect((out[0] as FileLine).path).toBe(path);
 		expect((out[0] as FileLine).status).toBe("changed");
 		expect((out[1] as SummaryLine).type).toBe("summary");
+	});
+
+	it("reports a missing path as a file line and exits 0, as prosefix 0.3.0 does", () => {
+		const dir = vault();
+		const missing = join(dir, "gone.md");
+		const res = run(["--json-lines", missing, join(dir, "essay.md")]);
+		expect(res.status).toBe(0);
+		const files = fileLines(res.stdout);
+		expect(files[0]).toEqual({
+			type: "file", path: missing, status: "error", reason: "no such file", settings: expect.any(Object) as unknown,
+		});
+		expect(files[1]?.status).toBe("changed");
+	});
+
+	it("rejects a flag missing its value, as argparse does", () => {
+		const res = spawnSync(FAKE, ["--json-lines", "/x.md", "--llm"], {
+			encoding: "utf8", env: { ...process.env, FAKE_PROSEFIX_STATE: tempDir() },
+		});
+		expect(res.status).toBe(2);
+		expect(res.stderr).toContain("argument --llm: expected one argument");
+		expect(res.stdout).toBe("");
+	});
+
+	it("lists a decision's effect among the changes from the original", () => {
+		const dir = vault();
+		const state = tempDir();
+		const path = join(dir, "essay.md");
+		const original = readFileSync(path, "utf8");
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		const licence = first?.review?.filter(isQuestion).find((q) => q.options?.includes("licence"));
+		const body = JSON.stringify({ decisions: [{ path, key: licence?.key, choice: "licence" }] });
+		expect(run(["--decide"], { input: body, state }).status).toBe(0);
+		// The note still holds its original text, so the run reports the fixture's changes and the decision's.
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		const changes = second?.changes ?? [];
+		expect(changes.map((c) => c.id)).toEqual(["s1", "s2", "u1"]);
+		// Applied to the input, from the end, the changes give the output.
+		let text = original;
+		for (const c of [...changes].sort((a, b) => b.start - a.start)) {
+			expect(text.slice(c.start, c.end)).toBe(c.before);
+			text = text.slice(0, c.start) + c.after + text.slice(c.end);
+		}
+		expect(text).toBe(second?.output);
+		expect(changes[2]).toMatchObject({ before: "s", after: "c", line: 2, decided_by: "user" });
+	});
+
+	it("moves a decision's change back into the original past a longer change near it", () => {
+		const dir = tempDir();
+		const state = tempDir();
+		const path = join(dir, "near.md");
+		const near = JSON.parse(readFileSync(join(FAKE_DIR, "notes", "near.json"), "utf8")) as { original: string };
+		writeFileSync(path, near.original);
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		const q = first?.review?.filter(isQuestion)[0];
+		expect(run(["--decide"], { input: JSON.stringify({ decisions: [{ path, key: q?.key, choice: "c" }] }), state }).status).toBe(0);
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		let text = near.original;
+		for (const c of [...(second?.changes ?? [])].sort((a, b) => b.start - a.start)) {
+			expect(text.slice(c.start, c.end)).toBe(c.before);
+			text = text.slice(0, c.start) + c.after + text.slice(c.end);
+		}
+		expect(text).toBe("aaaa c cdx.\n");
+		expect(text).toBe(second?.output);
+	});
+
+	it("keeps a user change from splitting a surrogate pair", () => {
+		const dir = tempDir();
+		const path = join(dir, "essay.md");
+		const output = (JSON.parse(readFileSync(join(FAKE_DIR, "notes", "essay.json"), "utf8")) as { output: string }).output;
+		// The note's U+1F389 shares its high surrogate with U+1F189, so a naive common prefix would end inside the
+		// pair, and its low surrogate with U+1F789, so a naive common suffix would start inside it.
+		for (const emoji of ["\u{1F189}", "\u{1F789}"]) {
+			writeFileSync(path, output.replace("\u{1F389}", emoji));
+			const change = fileLines(run(["--json-lines", path]).stdout)[0]?.changes?.[0];
+			expect(change).toMatchObject({ id: "u1", before: emoji, after: "\u{1F389}" });
+		}
+	});
+
+	it("carries an answer over only to the one question it fits", () => {
+		const dir = vault();
+		const state = tempDir();
+		const path = join(dir, "essay.md");
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		writeFileSync(path, first?.output ?? "");
+		// Both questions offer their own two words; an answer fits a question only with the same word and options.
+		const wrong = { path, key: "old-1", choice: "practice", word: "practise", options: ["practise", "practice"] };
+		expect(run(["--decide"], { input: JSON.stringify({ decisions: [wrong] }), state }).status).toBe(0);
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		expect(second?.review?.filter(isQuestion)).toHaveLength(2);
 	});
 
 	it("treats a file with no fixture as unchanged", () => {

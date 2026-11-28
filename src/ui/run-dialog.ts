@@ -53,6 +53,11 @@ export class RunDialog extends Modal {
 		});
 	}
 
+	/** Brings the dialog forward for a second run request: focus goes to its first control. */
+	focusFirst(): void {
+		this.contentEl.querySelector<HTMLElement>("select, button")?.focus();
+	}
+
 	private run(): void {
 		this.ran = true;
 		this.close();

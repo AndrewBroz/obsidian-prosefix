@@ -37,6 +37,11 @@ export const config: WebdriverIO.Config = {
 
 	capabilities: versions.map(([appVersion, installerVersion]) => ({
 		browserName: "obsidian",
+		// A window behind other windows stops drawing frames on macOS, and specs wait on frames (settle) and on what
+		// the panel draws. These keep the test window drawing and its timers running while it isn't in front.
+		"goog:chromeOptions": {
+			args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
+		},
 		"wdio:obsidianOptions": {
 			appVersion,
 			installerVersion,
@@ -47,6 +52,15 @@ export const config: WebdriverIO.Config = {
 
 	services: ["obsidian"],
 	reporters: ["obsidian"],
+
+	// A notice stays about 5 s and sits over the panel's top right, so one left by an earlier test could take a later
+	// test's click. Every test starts without notices. Globals aren't injected, so the hook imports the browser.
+	beforeTest: async () => {
+		const { browser } = await import("@wdio/globals");
+		await browser.execute(() => {
+			for (const notice of document.querySelectorAll(".notice")) notice.remove();
+		});
+	},
 
 	mochaOpts: {
 		ui: "bdd",

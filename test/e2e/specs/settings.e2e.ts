@@ -17,13 +17,14 @@ describe("Settings", function() {
 	});
 
 	it("shows the language model and status sections", async function() {
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")));
 		const text = await browser.executeObsidian(async ({ app }, id) => {
 			const setting = (app as unknown as {
 				setting: { open(): void; openTabById(id: string): void; activeTab: { containerEl: HTMLElement } | null };
 			}).setting;
 			setting.open();
 			setting.openTabById(id);
-			// The status check runs prosefix, or finds it missing; either way the rows fill.
+			// The status check runs the fake prosefix, which answers at once.
 			await new Promise((resolve) => window.setTimeout(resolve, 3000));
 			return setting.activeTab?.containerEl.innerText ?? "";
 		}, PLUGIN_ID);
@@ -31,6 +32,30 @@ describe("Settings", function() {
 			expect(text).toContain(words);
 		}
 		expect(text).not.toContain("Checking…");
+		await settle(200);
+		expect(await consoleErrors()).toEqual([]);
+	});
+
+	it("opens one Change model for two quick clicks", async function() {
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")));
+		const count = await browser.executeObsidian(async ({ app }, id) => {
+			const host = app as unknown as Host;
+			host.setting.open();
+			host.setting.openTabById(id);
+			const tab = host.setting.activeTab as unknown as { changeModel(): void; containerEl: HTMLElement };
+			tab.changeModel();
+			tab.changeModel();
+			// The modal opens once the setup check is in, which the fake answers at once.
+			await new Promise((resolve) => window.setTimeout(resolve, 2000));
+			// Settings may be a window of its own on 1.15, so its modals are in that window's document.
+			// Settings is itself a modal before 1.15, so only Change model's are counted.
+			const modals = Array.from(tab.containerEl.ownerDocument.querySelectorAll(".modal:has(.prosefix-model-setup)"));
+			for (const modal of modals) modal.querySelector<HTMLElement>(".modal-close-button")?.click();
+			const n = modals.length;
+			host.setting.close();
+			return n;
+		}, PLUGIN_ID);
+		expect(count).toBe(1);
 		await settle(200);
 		expect(await consoleErrors()).toEqual([]);
 	});

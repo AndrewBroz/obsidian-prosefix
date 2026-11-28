@@ -1,4 +1,5 @@
 // The language model providers setup offers. No runtime imports, so vitest can load it.
+import type { EndpointCheck } from "./contract";
 // The URLs were checked against each provider's documentation on 2026-11-27.
 
 export interface Provider {
@@ -63,6 +64,31 @@ const PREFERRED: Record<Provider["id"], RegExp[]> = {
 	other: [],
 };
 
+/** The endpoint's models, newest first. Models without a date keep prosefix's order, after the dated ones. */
+export function newestFirst(check: Pick<EndpointCheck, "models" | "model_info">): string[] {
+	const created = new Map((check.model_info ?? []).map((m) => [m.id, m.created]));
+	const dated = check.models.filter((m) => typeof created.get(m) === "number");
+	const undated = check.models.filter((m) => typeof created.get(m) !== "number");
+	dated.sort((a, b) => (created.get(b) ?? 0) - (created.get(a) ?? 0));
+	return [...dated, ...undated];
+}
+
+export interface ModelOption {
+	value: string;
+	label: string;
+}
+
+/**
+ * The model dropdown's options: the endpoint's models in the order given, with the model prosefix uses now marked
+ * "(current)". The current model comes first when the endpoint doesn't list it, as a server behind a pass-through
+ * may not. Saving then keeps a working setup unless the user picks another model.
+ */
+export function modelOptions(models: string[], current: string | null): ModelOption[] {
+	const options = models.map((m) => ({ value: m, label: m === current ? `${m} (current)` : m }));
+	if (current && !models.includes(current)) options.unshift({ value: current, label: `${current} (current)` });
+	return options;
+}
+
 /** The first model matching the provider's preferences, else the first model. */
 export function defaultModel(provider: Provider["id"], models: string[]): string | null {
 	for (const pattern of PREFERRED[provider]) {
@@ -81,6 +107,15 @@ const KEY_REFUSED = /\bkey\b|unauthori[sz]ed|forbidden|\b40[13]\b|authenticat/i;
  */
 export function explainFailure(provider: Provider, error: string | null): string {
 	if (error && KEY_REFUSED.test(error) && provider.id !== "ollama") return "The key didn't work. Check it, then try again.";
+	// The server answered, but the model behind it failed: the URL and key are fine.
+	if (error && /\bHTTP 5\d\d\b/.test(error)) {
+		const who = provider.id === "other" ? "The language model's" : `${provider.name}'s`;
+		return `${who} server had a problem. Try again in a while.`;
+	}
+	// prosefix's wording when /models came back empty, which a server does when it doesn't accept the key.
+	if (error && /server lists none/.test(error) && provider.id !== "ollama") {
+		return "The server didn't list any models. Check the key, then try again.";
+	}
 	if (provider.id === "ollama") return "Ollama didn't answer. Check that it is running, then try again.";
 	if (provider.id === "other") return "Couldn't reach the language model. Check the URL, then try again.";
 	return `Couldn't reach ${provider.name}. Check the internet connection, then try again.`;

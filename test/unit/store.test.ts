@@ -89,6 +89,24 @@ describe("RunStore", () => {
 		expect([...adapter.files.keys()].some((f) => f.includes("/r00/"))).toBe(false);
 	});
 
+	it("prunes by runs that load, and deletes folders that don't", async () => {
+		const { adapter, store } = setup();
+		const ids: string[] = [];
+		for (let i = 0; i < 12; i++) {
+			const id = `r${String(i).padStart(2, "0")}`;
+			ids.push(id);
+			await store.saveRun(makeRun(id));
+		}
+		// Two of the newest folders have no readable run.json; one belongs to a run in progress.
+		await store.saveSnapshot("r12", "Drafts/a.md", "t");
+		await store.saveSnapshot("r13", "Drafts/a.md", "t");
+		adapter.files.set(`${DIR}/r11/run.json`, "{not json");
+		await store.prune(10, ["r13"]);
+		const left = [...adapter.dirs].filter((d) => /\/r\d+$/.test(d)).map((d) => d.slice(-3)).sort();
+		expect(left).toEqual(["r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r13"]);
+		expect((await store.loadRuns()).map((r) => r.id)).toEqual(ids.slice(2, 11).reverse());
+	});
+
 	it("accepts a folder another write made between its check and its mkdir", async () => {
 		const { adapter, store } = setup();
 		const mkdir = adapter.mkdir.bind(adapter);

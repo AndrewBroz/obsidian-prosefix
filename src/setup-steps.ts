@@ -85,6 +85,27 @@ export function versionFailed(s: SetupState): boolean {
 /** What the wizard shows: a step, or a screen for a wrong prosefix location or a prosefix that fails. */
 export type Screen = SetupStep | "location" | "error";
 
+/**
+ * Orders checks that run at the same time, so an older one never draws over a newer one. Every check takes a number
+ * when it starts, and may draw only when no newer check has drawn yet.
+ */
+export class CheckOrder {
+	private started = 0;
+	private drawn = 0;
+
+	/** The number of a check that starts now. */
+	start(): number {
+		return ++this.started;
+	}
+
+	/** Whether check `seq` may draw. True records that it drew. */
+	mayDraw(seq: number): boolean {
+		if (seq <= this.drawn) return false;
+		this.drawn = seq;
+		return true;
+	}
+}
+
 export function screenFor(check: SetupCheck): Screen {
 	const step = nextStep(check);
 	if ((step === "brew" || step === "prosefix") && check.error?.kind === "bad-location") return "location";
