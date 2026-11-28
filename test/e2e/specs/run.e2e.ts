@@ -255,6 +255,16 @@ describe("Runs", function() {
 		expect(await openKeys()).toContain(PRACTISE_KEY);
 	});
 
+	it("claims no success for a note prosefix couldn't check", async function() {
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Drafts/broken.md", isFolder: false });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		await expect(browser.$(`${NEWEST} .prosefix-note-status.mod-error`)).toExist();
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).not.toExist();
+	});
+
 	it("keeps focus on the same button while a folder run redraws the panel", async function() {
 		// One note every 400 ms, so the panel redraws several times while the button has focus.
 		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")), { FAKE_PROSEFIX_DELAY_MS: "400" });

@@ -34,8 +34,9 @@ describe("count", () => {
 });
 
 describe("appliedSummary", () => {
-	const note = (changes: number, questions: number): Run["notes"][number] =>
+	const note = (changes: number, questions: number, status = "unchanged"): Run["notes"][number] =>
 		({
+			status,
 			changes: Array.from({ length: changes }, () => ({})), questions: Array.from({ length: questions }, () => ({})),
 		}) as Run["notes"][number];
 	const done = (...notes: Run["notes"]): Run => ({ state: "done", notes } as Run);
@@ -51,5 +52,12 @@ describe("appliedSummary", () => {
 	it("says no changes needed only without open questions", () => {
 		expect(appliedSummary(done(note(0, 0)))).toBe("No changes needed");
 		expect(appliedSummary({ state: "cancelled", notes: [note(0, 0)] } as unknown as Run)).toBe("");
+	});
+
+	it("claims nothing when a note failed or none was checked", () => {
+		expect(appliedSummary(done(note(0, 0, "error")))).toBe("");
+		expect(appliedSummary(done(note(0, 0), note(0, 0, "conflict")))).toBe("");
+		expect(appliedSummary(done(note(0, 0, "skipped")))).toBe("");
+		expect(appliedSummary(done(note(0, 0), note(0, 0, "skipped")))).toBe("No changes needed");
 	});
 });
