@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter } from "node:path";
-import { Notice, normalizePath, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { type Modal, Notice, normalizePath, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import { MACOS_ONLY } from "./platform";
 import { Prosefix, ProsefixError } from "./prosefix/cli";
 import type { RunOptions } from "./prosefix/args";
@@ -35,6 +35,8 @@ export default class ProsefixPlugin extends Plugin {
 	private choosing = false;
 	/** The run dialog on screen, if any. */
 	private runDialog: RunDialog | null = null;
+	/** The plugin's modals on screen. */
+	private modals = new Set<Modal>();
 
 	override async onload(): Promise<void> {
 		this.settings = mergeSettings(await this.loadData());
@@ -59,8 +61,25 @@ export default class ProsefixPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => void this.controller.load());
 	}
 
+	/**
+	 * Closes the plugin's modals first: a modal left open would call into this unloaded instance. Closing one settles
+	 * whatever waits on it as cancelled, such as fix() waiting for the run dialog.
+	 */
 	override onunload(): void {
+		for (const modal of [...this.modals]) modal.close();
 		this.controller.destroy();
+	}
+
+	/** Opens one of the plugin's modals, and remembers it until it closes, so unload can close it. */
+	openModal<T extends Modal>(modal: T): T {
+		this.modals.add(modal);
+		const onClose = modal.onClose.bind(modal);
+		modal.onClose = () => {
+			this.modals.delete(modal);
+			onClose();
+		};
+		modal.open();
+		return modal;
 	}
 
 	/** For commands: true when they may run. Elsewhere it shows why they can't. */
@@ -183,7 +202,7 @@ export default class ProsefixPlugin extends Plugin {
 				}
 				done(options);
 			}, () => done(null));
-			this.runDialog.open();
+			this.openModal(this.runDialog);
 		});
 	}
 
@@ -212,7 +231,7 @@ export default class ProsefixPlugin extends Plugin {
 
 	chooseFolder(): void {
 		if (!this.guard()) return;
-		new FolderSuggestModal(this.app, (folder) => void this.fix({ path: folder.path, isFolder: true })).open();
+		this.openModal(new FolderSuggestModal(this.app, (folder) => void this.fix({ path: folder.path, isFolder: true })));
 	}
 
 	/** Commands, the file menu and the ribbon. None has a default hotkey. */

@@ -280,7 +280,7 @@ export class ProsefixView extends ItemView {
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
 		if (applied > 0) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
-				new ReviewAllModal(this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path))).open();
+				this.plugin.openModal(new ReviewAllModal(this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path))));
 			});
 		}
 		if (run.notes.some(canUndoNote)) {
@@ -463,7 +463,7 @@ export class ProsefixView extends ItemView {
 		if (!ref) return;
 		const { note, item } = ref;
 		const words = item.start !== undefined && item.end !== undefined ? note.text.slice(item.start, item.end) : "";
-		new EditChoiceModal(this.app, words, (text) => this.answer(id, { text })).open();
+		this.plugin.openModal(new EditChoiceModal(this.app, words, (text) => this.answer(id, { text })));
 	}
 
 	/**
@@ -532,6 +532,6 @@ export class ProsefixView extends ItemView {
 
 	/** Lists the notes edited since the run. True when the user chose to restore them anyway. */
 	private askForce(paths: string[]): Promise<boolean> {
-		return new Promise((resolve) => new UndoConflictModal(this.app, paths, resolve).open());
+		return new Promise((resolve) => this.plugin.openModal(new UndoConflictModal(this.app, paths, resolve)));
 	}
 }

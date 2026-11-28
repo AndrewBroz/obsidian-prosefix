@@ -167,9 +167,9 @@ export class ProsefixSettingTab extends PluginSettingTab {
 		void (this.check ??= checkSetup(this.plugin)).then((check) => {
 			const endpoint = check.doctor?.endpoint;
 			const current = { url: endpoint?.url ?? null, model: endpoint?.model ?? null };
-			new ModelModal(this.app, this.plugin, current, () => this.refresh(), () => {
+			this.plugin.openModal(new ModelModal(this.app, this.plugin, current, () => this.refresh(), () => {
 				this.changingModel = false;
-			}).open();
+			}));
 		});
 	}
 
