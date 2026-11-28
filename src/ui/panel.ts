@@ -280,7 +280,10 @@ export class ProsefixView extends ItemView {
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
 		if (applied > 0) {
 			actions.createEl("button", { cls: "prosefix-quiet", text: "Review all" }).addEventListener("click", () => {
-				this.plugin.openModal(new ReviewAllModal(this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path))));
+				this.plugin.openModal(new ReviewAllModal(
+					this.app, run, (path) => this.oneUndo(() => this.undoNote(run, path)),
+					(path, change) => this.plugin.controller.undoChange(run.id, path, change),
+				));
 			});
 		}
 		if (run.notes.some(canUndoNote)) {

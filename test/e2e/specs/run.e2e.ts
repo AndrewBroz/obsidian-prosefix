@@ -38,8 +38,11 @@ const ESSAY = fixture("essay");
 const NOTES = fixture("notes");
 /** The vault's texts of the notes the fake changes. */
 const CRLF = fixture("crlf");
+/** Seven changes on one line, for undoing one of them. */
+const LATE = fixture("late");
 const ORIGINALS: Record<string, string> = {
 	"Drafts/essay.md": ESSAY.original, "Drafts/notes.md": NOTES.original, "CRLF/crlf.md": CRLF.original,
+	"Undo/late.md": LATE.original,
 };
 
 /** The newest run: the one the panel shows first, outside the "Older runs" folds. */
@@ -445,6 +448,74 @@ describe("Runs", function() {
 		]);
 		await browser.keys("Escape");
 		await modal.waitForExist({ reverse: true });
+	});
+
+	describe("undoing one change from Review all", function() {
+		const MODAL = ".modal.prosefix-review-modal";
+
+		/** Fixes Undo/late.md and opens Review all. */
+		async function reviewLate() {
+			await browser.executeObsidian(async ({ app }, id) => {
+				await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Undo/late.md", isFolder: false });
+			}, PLUGIN_ID);
+			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("7 changes applied"));
+			await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
+			await browser.$(MODAL).waitForExist();
+		}
+
+		/** Each row of the modal as "old → new". */
+		async function rows(): Promise<string[]> {
+			return browser.$(MODAL).$$(".prosefix-change")
+				.map(async (c) => `${await c.$("del").getText()} → ${await c.$("ins").getText()}`);
+		}
+
+		/** Clicks Undo on the row whose new text is `text`. */
+		async function undoRowTo(text: string) {
+			for (const row of await browser.$(MODAL).$$(".prosefix-changes li")) {
+				if ((await row.$("ins").getText()) === text) {
+					await row.$("button=Undo").click();
+					return;
+				}
+			}
+			throw new Error(`no row to ${text}`);
+		}
+
+		afterEach(async function() {
+			await browser.keys("Escape");
+			await browser.$(MODAL).waitForExist({ reverse: true });
+		});
+
+		it("undoes that change and keeps the others on the same line", async function() {
+			await reviewLate();
+			// Punctuation shows among its words.
+			expect(await rows()).toEqual([
+				"I've → I’ve", "up — I → up – I", "i think → I think", "it's → it’s", "late, and → late and", "i'm → I’m", "awke → awake",
+			]);
+			await undoRowTo("awake");
+			const expected = LATE.output.replace("awake", "awke");
+			await browser.waitUntil(async () => (await noteText("Undo/late.md")) === expected, {
+				timeoutMsg: "the change was not undone",
+			});
+			await browser.waitUntil(async () => (await rows()).length === 6, { timeoutMsg: "the row stayed" });
+			await expect(browser.$(`${MODAL} .prosefix-note-head .prosefix-faint`)).toHaveText("6 changes");
+			await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText(expect.stringContaining("6 changes applied"));
+		});
+
+		it("leaves a change edited since the run, and says why", async function() {
+			await reviewLate();
+			const edited = LATE.output.replace("very awake", "very awoke");
+			await browser.executeObsidian(async ({ app }, text) => {
+				const file = app.vault.getFileByPath("Undo/late.md");
+				if (!file) throw new Error("late.md is missing");
+				await app.vault.modify(file, text);
+			}, edited);
+			await undoRowTo("awake");
+			await expect(browser.$(`${MODAL} .prosefix-change-said`)).toHaveText(
+				"This part of the note has changed since the run, so this change can't be undone on its own. Edit the note by hand instead.",
+			);
+			expect(await noteText("Undo/late.md")).toBe(edited);
+			expect(await rows()).toHaveLength(7);
+		});
 	});
 
 	it("fixes, answers and undoes an open note through its editor", async function() {

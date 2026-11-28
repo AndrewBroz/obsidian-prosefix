@@ -629,6 +629,15 @@ button.prosefix-lazy {
 	background-color: var(--highlight-background, var(--text-highlight-bg));
 }
 
+.prosefix-change .prosefix-change-undo {
+	margin-inline-start: auto;
+}
+
+.prosefix-change-said {
+	margin-top: var(--size-2-1);
+	color: var(--text-warning);
+}
+
 .prosefix-tag {
 	margin-inline-end: var(--size-4-2);
 	color: var(--text-accent);

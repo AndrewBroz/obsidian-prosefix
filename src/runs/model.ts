@@ -3,6 +3,24 @@ import type { RunOptions } from "../prosefix/args";
 import type { ProsefixErrorKind } from "../prosefix/cli";
 import type { Change, ReviewItem, Skipped } from "../prosefix/contract";
 
+/** A span of text, as UTF-16 offsets. */
+export interface Span {
+	start: number;
+	end: number;
+}
+
+/** A change the plugin applied to a note, with where it is now (see places.ts). */
+export interface AppliedChange extends Change {
+	/**
+	 * Where the change's `after` text is in the note as the plugin last wrote it. Null once the plugin can't tell: a
+	 * re-run rewrote that text, or the user had edited it before one. Runs saved before per-change undo have none.
+	 */
+	place?: Span | null;
+	/** For a change that says little alone (places.ts), the text just before and after it, so its row reads among its words. */
+	lead?: string;
+	trail?: string;
+}
+
 export type NoteStatus = "changed" | "unchanged" | "skipped" | "error" | "conflict";
 
 export interface NoteState {
@@ -12,7 +30,8 @@ export interface NoteState {
 	reason: string;
 	/** What went wrong in a failed re-run, for "Show details" under its reason. */
 	details?: string;
-	changes: Change[];
+	/** The changes in the note, without the ones a merged change supersedes (appliedOnly). */
+	changes: AppliedChange[];
 	questions: ReviewItem[];
 	notes: ReviewItem[];
 	/** Indexes into `notes`. */

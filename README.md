@@ -70,9 +70,12 @@ The plugin sets no hotkeys of its own. You can add some under **Settings → Hot
 - **Undo run** puts back every note the run changed.
 - **Undo this note** puts back one note. It is next to each note in Review all, and next to each note the panel
   lists for a folder run.
+- **Undo** next to a change in Review all undoes that change alone. The note's other changes stay. prosefix makes
+  the change again if it runs on the note again, as it does when you answer another question in that note.
 
 If you edited a note after the run, the plugin leaves it alone and asks first. "Restore anyway" also undoes your
-edits. The plugin keeps what it needs for the last 10 runs.
+edits. A single change can still be undone after edits elsewhere in the note. If you edited the change itself, or
+the words right around it, the plugin leaves it and says so. The plugin keeps what it needs for the last 10 runs.
 
 ## Settings
 
@@ -93,8 +96,9 @@ edits. The plugin keeps what it needs for the last 10 runs.
   user (mode 0600). The plugin itself doesn't store the key. It passes the key to prosefix on standard input. The
   exception is a key you put under Extra environment variables yourself: the plugin keeps those in Obsidian's
   local storage on this device, and passes them to prosefix.
-- **Files in the vault.** Before the plugin changes a note, it keeps a copy for undo. The copies are under the
-  plugin's folder in your vault's config folder, in `plugins/prosefix/runs`.
+- **Files in the vault.** Before the plugin changes a note, it keeps a copy for undo. It also keeps a copy of the
+  note as it wrote it, to find each change later. The copies are under the plugin's folder in your vault's config
+  folder, in `plugins/prosefix/runs`.
 - **Network.**
   - prosefix sends the text of the notes you fix to the language model you choose: OpenAI, Anthropic,
     OpenRouter, or Ollama on this Mac. Under Other, it can be any server whose address you enter.

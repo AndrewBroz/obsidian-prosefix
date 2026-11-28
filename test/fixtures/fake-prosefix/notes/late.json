@@ -1,0 +1,140 @@
+{
+  "original": "# Working late\n\nI've been up — i think it's late, and i'm very awke.\nPlease practise the speech.\n",
+  "output": "# Working late\n\nI’ve been up – I think it’s late and I’m very awake.\nPlease practise the speech.\n",
+  "changes": [
+    {
+      "id": "s1",
+      "pass": "stylefix",
+      "check": "Quotes.Curly",
+      "start": 17,
+      "end": 18,
+      "line": 3,
+      "before": "'",
+      "after": "’",
+      "reason": "Straight apostrophes become curly ones.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "s2",
+      "pass": "stylefix",
+      "check": "Dashes.Spaced",
+      "start": 29,
+      "end": 30,
+      "line": 3,
+      "before": "—",
+      "after": "–",
+      "reason": "A spaced dash is an en dash in this style.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "p1",
+      "pass": "proofix",
+      "check": "I_LOWERCASE",
+      "start": 31,
+      "end": 32,
+      "line": 3,
+      "before": "i",
+      "after": "I",
+      "reason": "The pronoun 'I' must be capitalized.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "s3",
+      "pass": "stylefix",
+      "check": "Quotes.Curly",
+      "start": 41,
+      "end": 42,
+      "line": 3,
+      "before": "'",
+      "after": "’",
+      "reason": "Straight apostrophes become curly ones.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "p2",
+      "pass": "proofix",
+      "check": "COMMA_AND",
+      "start": 48,
+      "end": 49,
+      "line": 3,
+      "before": ",",
+      "after": "",
+      "reason": "No comma needed before 'and' joining independent clauses in this context.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "s4",
+      "pass": "stylefix",
+      "check": "Quotes.Curly",
+      "start": 55,
+      "end": 56,
+      "line": 3,
+      "before": "'",
+      "after": "’",
+      "reason": "Straight apostrophes become curly ones.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    },
+    {
+      "id": "p3",
+      "pass": "proofix",
+      "check": "I_LOWERCASE",
+      "start": 54,
+      "end": 57,
+      "line": 3,
+      "before": "i'm",
+      "after": "I’m",
+      "reason": "The pronoun 'I' must be capitalized.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": [
+        "s4"
+      ]
+    },
+    {
+      "id": "p4",
+      "pass": "proofix",
+      "check": "MORFOLOGIK_RULE_EN_GB",
+      "start": 63,
+      "end": 67,
+      "line": 3,
+      "before": "awke",
+      "after": "awake",
+      "reason": "'Awke' is a typo for 'awake'.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 4,
+      "kind": "undecided",
+      "check": "ambiguous",
+      "message": "practice or practise?",
+      "start": 76,
+      "end": 84,
+      "options": [
+        "practice",
+        "practise"
+      ],
+      "suggestion": "practise",
+      "confidence": 0.7,
+      "reason": "verb sense",
+      "key": "7a1d2c3b4e5f60718293a4b5",
+      "explain": "In British English, ‘practise’ is the verb and ‘practice’ is the noun."
+    }
+  ]
+}
