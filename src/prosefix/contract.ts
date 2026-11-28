@@ -71,8 +71,11 @@ export interface SummaryLine {
 	type: "summary";
 	schema: number;
 	prosefix: string;
-	/** Null when prosefix has no language model. */
-	endpoint: { url: string; model: string; source: string } | null;
+	/**
+	 * Null when prosefix has no language model. `error` (prosefix 0.3.1) is the run's first model failure, or null;
+	 * prosefix 0.3.0 has no `error`.
+	 */
+	endpoint: { url: string; model: string; source: string; error?: string | null } | null;
 	skipped: Skipped[];
 }
 
@@ -87,6 +90,9 @@ export interface Decision {
 	 * the same question under a new key, when another answer in the batch changed its sentence. */
 	word?: string;
 	options?: string[];
+	/** The question's UTF-16 offsets into the `output` it came from (prosefix 0.3.1; 0.3.0 ignores them). */
+	start?: number;
+	end?: number;
 }
 
 export interface DecideResult {

@@ -264,6 +264,7 @@ describe("RunController", () => {
 		expect(note(run, ESSAY)).toMatchObject({ busy: false, pendingKeys: [], written: sha256(text) });
 		expect(decided(state)).toEqual([{
 			path: io.fullPath(ESSAY), key: licence.key, choice: "licence", word: "license", options: ["licence", "license"],
+			start: licence.start, end: licence.end,
 		}]);
 		expect(calls(state).at(-1)?.argv).toEqual(expect.arrayContaining(["--llm", "cached"]));
 	});
@@ -352,8 +353,14 @@ describe("RunController", () => {
 		await ctl.flush();
 		const full = io.fullPath(ESSAY);
 		expect(decided(state)).toEqual([
-			{ path: full, key: licence.key, choice: "KEEP", word: "license", options: ["licence", "license"] },
-			{ path: full, key: practise.key, choice: { text: "rehearse" }, word: "practise", options: ["practice", "practise"] },
+			{
+				path: full, key: licence.key, choice: "KEEP", word: "license", options: ["licence", "license"],
+				start: licence.start, end: licence.end,
+			},
+			{
+				path: full, key: practise.key, choice: { text: "rehearse" }, word: "practise", options: ["practice", "practise"],
+				start: practise.start, end: practise.end,
+			},
 		]);
 	});
 
@@ -376,7 +383,7 @@ describe("RunController", () => {
 		const withSuggestion = openQuestions(run).filter((q) => q.item.suggestion != null).length;
 		expect(ctl.acceptSuggestions(run.id)).toEqual({ sent: withSuggestion, withoutSuggestion: 1 });
 		await ctl.flush();
-		expect(openQuestions(run).map((q) => q.item.message)).toEqual(["practice or practise?"]);
+		expect(openQuestions(run).map((q) => q.item.message)).toEqual(["Keep 'practise', or change it to 'practice'?"]);
 		expect(io.notes.get(ESSAY)).toContain("needed a licence for");
 		expect(io.notes.get(NOTES)).toBe(fixture("notes").output);
 	});
@@ -554,6 +561,15 @@ describe("RunController", () => {
 		expect(run.done).toBeLessThan(4);
 		expect(note(run, ESSAY).hasSnapshot).toBe(true);
 		expect(await store.readSnapshot(run.id, ESSAY)).toBe(fixture("essay").original);
+	});
+
+	it("keeps the summary's model error, or none from prosefix 0.3.0", async () => {
+		const failing = await setup({ env: { FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" } }).ctl.start({ path: ESSAY, isFolder: false }, opts);
+		expect(failing.modelError).toBe("custom returned HTTP 500: Cannot connect");
+		const fine = await setup().ctl.start({ path: ESSAY, isFolder: false }, opts);
+		expect(fine.modelError).toBeNull();
+		const old = await setup({ env: { FAKE_PROSEFIX_VERSION: "0.3.0" } }).ctl.start({ path: ESSAY, isFolder: false }, opts);
+		expect(old).not.toHaveProperty("modelError");
 	});
 
 	it("a failed run has a plain message and details", async () => {

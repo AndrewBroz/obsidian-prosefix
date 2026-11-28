@@ -58,7 +58,7 @@ function fileLines(stdout: string): FileLine[] {
 describe("fake prosefix", () => {
 	it("is executable", () => {
 		expect(statSync(FAKE).mode & 0o111).not.toBe(0);
-		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.3.0");
+		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.3.1");
 		expect(run(["--version"], { env: { FAKE_PROSEFIX_VERSION: "0.4.1" } }).stdout.trim()).toBe("prosefix 0.4.1");
 	});
 
@@ -79,7 +79,8 @@ describe("fake prosefix", () => {
 		const summary = out[out.length - 1] as SummaryLine;
 		expect(summary.type).toBe("summary");
 		expect(summary.schema).toBe(1);
-		expect(summary.prosefix).toBe("0.3.0");
+		expect(summary.prosefix).toBe("0.3.1");
+		expect(summary.endpoint).toEqual({ url: "http://localhost:11434/v1", model: "small-1", source: "fake", error: null });
 		expect(summary.skipped[0]).toEqual({ what: "languagetool", why: "not installed", fix: "brew install languagetool" });
 	});
 
@@ -105,6 +106,29 @@ describe("fake prosefix", () => {
 			["ambiguous", "ambiguous", "ambiguous", "doubled-word", "punctuation", "serial-comma"],
 		);
 		for (const q of questions) expect(q.explain?.trim()).toBeTruthy();
+	});
+
+	it("writes prosefix 0.3.1's messages and reasons, and 0.3.0's with FAKE_PROSEFIX_VERSION=0.3.0", () => {
+		const dir = vault();
+		const questions = (env: Record<string, string>, args: string[] = []) => {
+			const out = lines(run(["--json-lines", ...args, join(dir, "essay.md")], { env }).stdout);
+			const file = out[0] as FileLine;
+			return { questions: file.review?.filter(isQuestion) ?? [], summary: out[1] as SummaryLine };
+		};
+		const now = questions({});
+		expect(now.questions.map((q) => q.message)).toEqual([
+			"Keep 'license', or change it to 'licence'?", "Keep 'practise', or change it to 'practice'?",
+		]);
+		expect(questions({}, ["--llm", "cached"]).questions.map((q) => q.reason)).toEqual(["noun sense", "only cached decisions are used"]);
+		const failed = questions({ FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
+		expect(failed.questions.map((q) => [q.suggestion, q.reason])).toEqual([[null, "model error"], [null, "model error"]]);
+		expect(failed.summary.endpoint?.error).toBe("custom returned HTTP 500: Cannot connect");
+
+		const old = questions({ FAKE_PROSEFIX_VERSION: "0.3.0" });
+		expect(old.questions.map((q) => q.message)).toEqual(["licence or license?", "practice or practise?"]);
+		expect(old.summary.endpoint).not.toHaveProperty("error");
+		const oldFailed = questions({ FAKE_PROSEFIX_VERSION: "0.3.0", FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
+		expect(oldFailed.questions[0]?.message).toBe("'license': model error: Cannot connect");
 	});
 
 	it("drops suggestions with --llm none", () => {
@@ -217,7 +241,7 @@ describe("fake prosefix", () => {
 		const state = tempDir();
 		const path = join(dir, "essay.md");
 		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
-		const practise = first?.review?.filter(isQuestion).find((q) => q.message.startsWith("practice"));
+		const practise = first?.review?.filter(isQuestion).find((q) => q.options?.includes("practise"));
 		// An answer saved under a key the note no longer has, as when another answer changed the sentence.
 		const moved = { path, key: "old-key", choice: "practice", word: "practise", options: ["practice", "practise"] };
 		const other = { path, key: "older-key", choice: "license", word: "licence", options: ["licence", "colour"] };
@@ -228,7 +252,7 @@ describe("fake prosefix", () => {
 		expect(left.map((q) => q.key)).not.toContain(practise?.key);
 		expect(second?.output).toContain("Please practice the speech");
 		// Options that differ don't match, so the licence question stays open.
-		expect(left.map((q) => q.message)).toEqual(["licence or license?"]);
+		expect(left.map((q) => q.message)).toEqual(["Keep 'license', or change it to 'licence'?"]);
 	});
 
 	it("setup without a key keeps the saved key for the same URL only", () => {

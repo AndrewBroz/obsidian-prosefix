@@ -115,6 +115,14 @@ describe("newestFirst", () => {
 	});
 });
 
+describe("newestFirst with equal dates", () => {
+	it("keeps prosefix's order for models with the same date, as LiteLLM reports for all", () => {
+		const models = ["qwen3.8-flash-next", "alpha", "zeta"];
+		const model_info = models.map((id) => ({ id, created: 1677610602 }));
+		expect(newestFirst({ models, model_info })).toEqual(models);
+	});
+});
+
 describe("modelOptions", () => {
 	it("puts the current model first when the endpoint doesn't list it", () => {
 		expect(modelOptions(["qwen3.8-flash-next"], "qwen3.6-35b-a3b")).toEqual([

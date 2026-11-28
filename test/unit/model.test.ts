@@ -20,4 +20,13 @@ describe("modelFailure", () => {
 	it("is null when the model answered or wasn't used", () => {
 		expect(modelFailure(runWith(["licence or license?", "'monday': no model configured"]))).toBeNull();
 	});
+
+	// prosefix 0.3.1 reports it once, in the summary, which the run keeps.
+	it("takes prosefix 0.3.1's endpoint error first", () => {
+		const run = runWith(["Keep 'monday', or change it to 'Monday'?"]);
+		run.modelError = "custom returned HTTP 500: Cannot connect to host dgx-vllm:8000";
+		expect(modelFailure(run)).toBe(run.modelError);
+		run.modelError = null;
+		expect(modelFailure(run)).toBeNull();
+	});
 });

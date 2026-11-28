@@ -17,6 +17,13 @@ describe("suggestionText", () => {
 		expect(suggestionText(question({ suggestion: "licence", confidence: 0.5 }), "")).toBe("Suggested: licence (50% sure)");
 	});
 
+	it("never shows why no model answered as the suggestion's reason", () => {
+		for (const reason of ["no model configured", "only cached decisions are used", "model error"]) {
+			expect(suggestionText(question({ suggestion: "licence", reason, confidence: null }), "")).toBe("Suggested: licence");
+			expect(suggestionText(question({ suggestion: null, reason, confidence: null }), "")).toBeNull();
+		}
+	});
+
 	it("words KEEP plainly, with its reason", () => {
 		expect(suggestionText(question({ suggestion: "KEEP", reason: "noun sense", confidence: null }), ""))
 			.toBe("Suggested: keep it as it is (noun sense)");
@@ -83,6 +90,16 @@ describe("cardText", () => {
 		expect(cardText(many, text).question).toBe("Which word fits here?");
 		const phrase = question({ ...at("tents, stoves and maps"), message: "x: no model configured", options: ["tents, stoves, and maps"] });
 		expect(cardText(phrase, text).question).toBe("Which is right here?");
+	});
+
+	it("builds prosefix 0.3.1's word question itself, so both versions' cards read alike", () => {
+		const two = question({ ...at("license"), message: "Keep 'license', or change it to 'licence'?", options: ["licence", "license"] });
+		expect(cardText(two, text)).toEqual({ question: "\u201clicence\u201d or \u201clicense\u201d?", explain: null });
+		const comma = question({
+			...at("tents, stoves and maps"), message: "Keep 'tents, stoves and maps', or change it to 'tents, stoves, and maps'?",
+			options: ["tents, stoves, and maps"], explain: RULE,
+		});
+		expect(cardText(comma, text)).toEqual({ question: "Which is right here?", explain: RULE });
 	});
 
 	it("tells log messages from questions", () => {

@@ -18,13 +18,24 @@ export interface CardActions {
 }
 
 /**
- * prosefix's `message` written for a person: a plain question. Real messages are often notes for a log instead
- * ("'monday': no model configured", or a model's error), and those are never shown on a card.
+ * prosefix's `message` written for a person: a plain question. prosefix 0.3.0's messages are often notes for a log
+ * instead ("'monday': no model configured", or a model's error), and those are never shown on a card. prosefix
+ * 0.3.1 builds every message from the words ("Keep 'license', or change it to 'licence'?"); the card builds that
+ * question itself, with curly quotes and a plainer one for punctuation, so both versions' cards read alike.
  */
 export function plainMessage(message: string): string | null {
 	const m = message.trim();
-	return m.endsWith("?") && !isLogMessage(m) ? m : null;
+	return m.endsWith("?") && !isLogMessage(m) && !WORDS_QUESTION.test(m) ? m : null;
 }
+
+/** prosefix 0.3.1's question built from the word and its options. */
+const WORDS_QUESTION = /^Keep '[\s\S]*', or change it to '[\s\S]*'\?$/;
+
+/**
+ * prosefix 0.3.1's reasons for a question without a model's answer. They say why no model answered, never why the
+ * suggestion is right, so the Suggested line leaves them out.
+ */
+const NO_ANSWER_REASONS = new Set(["no model configured", "only cached decisions are used", "model error"]);
 
 /** A message that reports what happened to the model rather than asking the person anything. */
 export function isLogMessage(message: string): boolean {
@@ -96,7 +107,8 @@ export function optionLabel(text: string, start: number | undefined, end: number
 export function suggestionText(item: ReviewItem, text: string): string | null {
 	if (item.suggestion == null) return null;
 	const what = item.suggestion === KEEP ? "keep it as it is" : optionLabel(text, item.start, item.end, item.suggestion);
-	const why = [item.reason?.trim(), item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
+	const reason = item.reason?.trim() ?? "";
+	const why = [NO_ANSWER_REASONS.has(reason) ? "" : reason, item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
 		.filter(Boolean)
 		.join(", ");
 	return why ? `Suggested: ${what} (${why})` : `Suggested: ${what}`;

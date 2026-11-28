@@ -212,9 +212,8 @@ describe("Runs", function() {
 			explain: await el.$(".prosefix-card-explain").getText(),
 			options: await el.$$(".prosefix-option span:last-child").map((o) => o.getText()),
 		}));
-		expect(cards.map((c) => c.question)).toEqual([
-			"Comma before ‘and’?", "Comma inside or outside the quote?", "‘The the’: a doubled word?",
-		]);
+		// prosefix 0.3.1 builds each message from the words; the card builds its own question from them instead.
+		expect(cards.map((c) => c.question)).toEqual(["Which is right here?", "Which is right here?", "Which word fits here?"]);
 		expect(cards.map((c) => c.explain)).toEqual([
 			expect.stringContaining("Oxford style puts a comma before the last item"),
 			expect.stringContaining("In British English, a comma goes inside the closing quote"),
@@ -224,6 +223,15 @@ describe("Runs", function() {
 		expect(cards.map((c) => c.options)).toEqual([
 			["stoves, and"], ["…weekend”, and…", "…weekend,” and…"], ["The guide…"],
 		]);
+	});
+
+	it("says when the language model didn't answer, with prosefix's error behind Show details", async function() {
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")), { FAKE_PROSEFIX_MODEL_ERROR: "Cannot connect" });
+		await fixDrafts();
+		const box = await byText(`${NEWEST} .prosefix-faint`, "The language model didn't answer");
+		expect(await box.$("details pre").getProperty("textContent")).toBe("custom returned HTTP 500: Cannot connect");
+		// The cards have no Suggested line: their reason, "model error", isn't a model's reason.
+		expect(await browser.$$(`${NEWEST} .prosefix-card-suggestion`).length).toBe(0);
 	});
 
 	it("says no changes are applied yet while questions are open", async function() {
@@ -305,7 +313,7 @@ describe("Runs", function() {
 		// essay's practise question has no suggestion, so it alone stays.
 		expect(await openKeys()).toEqual([PRACTISE_KEY]);
 		const cards = await browser.$$(`${NEWEST} .prosefix-card`).map((el) => el.$(".prosefix-card-question").getText());
-		expect(cards).toEqual(["practice or practise?"]);
+		expect(cards).toEqual(["“practice” or “practise”?"]);
 		expect(await notices()).toContain("1 question had no suggestion and is still open.");
 		// essay uses "license" as a noun, and its suggestion "licence" changes the text. notes' suggestion keeps its word.
 		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output.replace("a license for", "a licence for"));

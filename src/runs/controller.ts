@@ -232,6 +232,8 @@ export class RunController {
 			if (failures.length > 0) throw failures[0];
 			run.skipped = summary.skipped;
 			hasEndpoint = summary.endpoint !== null;
+			// prosefix 0.3.0 has no `error`; the run then has no modelError, and modelFailure reads the questions.
+			if (summary.endpoint && "error" in summary.endpoint) run.modelError = summary.endpoint.error ?? null;
 			run.state = "done";
 		} catch (e) {
 			await applying;
@@ -416,7 +418,7 @@ export class RunController {
 				const prosefix = await this.deps.prosefix();
 				const full = io.fullPath(note.path);
 				await prosefix.decide(batch.items.map(({ answer, item, word }) => ({
-					path: full, key: answer.key, choice: answer.choice, word, options: item.options,
+					path: full, key: answer.key, choice: answer.choice, word, options: item.options, start: item.start, end: item.end,
 				})), { timeoutMs: this.rerunTimeoutMs });
 				const stdinText = io.openEditorText(note.path);
 				const lines: FileLine[] = [];

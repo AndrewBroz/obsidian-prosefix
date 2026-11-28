@@ -3,7 +3,11 @@
 // Environment: FAKE_PROSEFIX_STATE (state dir), _DELAY_MS (before each file line), _DOCTOR (doctor fixture name),
 // _WAIT_FOR (a path: each file line waits until it exists), _VERSION, _OLLAMA (set when the local Ollama endpoint
 // should answer), _DROP_ANSWERS (set to drop answered questions without applying the answers, as prosefix 0.3.0 does
-// for LanguageTool questions) and _MODELS (comma-separated: the only models --check-endpoint lists).
+// for LanguageTool questions), _MODELS (comma-separated: the only models --check-endpoint lists) and _MODEL_ERROR
+// (a model failure: questions get no suggestion, and the run reports it).
+// It writes prosefix 0.3.1's shapes: questions' messages built from the words, reasons saying why no model answered,
+// and the summary's endpoint.error. With FAKE_PROSEFIX_VERSION=0.3.0 it writes 0.3.0's: the fixtures' messages, and a
+// model failure only inside each question's message.
 // In the state dir, started.log gets each call's argv when it starts, and calls.log its argv and stdin when it exits.
 import { createHash } from "node:crypto";
 import {
@@ -14,7 +18,9 @@ import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.3.0";
+const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.3.1";
+const SHAPES_030 = VERSION === "0.3.0";
+const MODEL_ERROR = process.env.FAKE_PROSEFIX_MODEL_ERROR || "";
 const STATE = process.env.FAKE_PROSEFIX_STATE || join(tmpdir(), "fake-prosefix");
 const DELAY_MS = Number(process.env.FAKE_PROSEFIX_DELAY_MS || 0);
 const DROP_ANSWERS = Boolean(process.env.FAKE_PROSEFIX_DROP_ANSWERS);
@@ -118,14 +124,30 @@ function settle(note, path, llm) {
 	}
 
 	for (const q of open) {
-		if (llm === "none") {
+		if (llm === "none" || MODEL_ERROR) {
 			q.suggestion = null;
 			q.confidence = null;
+		}
+		const word = text.slice(q.start, q.end);
+		if (SHAPES_030) {
+			if (MODEL_ERROR) q.message = `'${word}': model error: ${MODEL_ERROR}`;
+		} else {
+			q.message = wordsQuestion(word, q.options);
+			if (MODEL_ERROR) q.reason = "model error";
+			else if (q.suggestion == null && (llm === "none" || llm === "cached")) q.reason = "only cached decisions are used";
 		}
 		review.push(q);
 	}
 	review.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
 	return { base: text, review };
+}
+
+// prosefix 0.3.1's question: "Keep 'monday', or change it to 'Monday', 'Mondays', 'money' or 'today'?". An option
+// equal to the word isn't repeated.
+function wordsQuestion(word, options) {
+	const others = options.filter((o) => o !== word).map((o) => `'${o}'`);
+	const list = others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others.at(-1)}` : others[0] ?? "";
+	return `Keep '${word}', or change it to ${list}?`;
 }
 
 function isHigh(code) {
@@ -222,7 +244,8 @@ async function runFiles({ flags, paths }) {
 		out(fileLine(f.path, text, llm));
 	}
 	out({
-		type: "summary", schema: 1, prosefix: VERSION, endpoint: ENDPOINT,
+		type: "summary", schema: 1, prosefix: VERSION,
+		endpoint: SHAPES_030 ? ENDPOINT : { ...ENDPOINT, error: MODEL_ERROR ? `custom returned HTTP 500: ${MODEL_ERROR}` : null },
 		skipped: [{ what: "languagetool", why: "not installed", fix: "brew install languagetool" }],
 	});
 }
@@ -247,10 +270,13 @@ function decide() {
 		if (d.word !== undefined && typeof d.word !== "string") return fail("word must be a string");
 		const optionsOk = Array.isArray(d.options) && d.options.every((o) => typeof o === "string");
 		if (d.options !== undefined && !optionsOk) return fail("options must be a list of strings");
+		for (const field of ["start", "end"]) {
+			if (d[field] !== undefined && !Number.isInteger(d[field])) return fail(`${field} must be an integer`);
+		}
 	}
 	const cache = readCache();
 	for (const d of input.decisions) {
-		(cache[d.path] ??= {})[d.key] = { choice: d.choice, word: d.word, options: d.options };
+		(cache[d.path] ??= {})[d.key] = { choice: d.choice, word: d.word, options: d.options, start: d.start, end: d.end };
 	}
 	writeFileSync(CACHE, JSON.stringify(cache, null, 2));
 	out({ written: input.decisions.length, caches: [CACHE] });
