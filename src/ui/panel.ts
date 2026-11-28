@@ -6,8 +6,8 @@ import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
 import { appliedCount, lazyTarget, modelFailure, openQuestions, type NoteState, type Run } from "../runs/model";
-import { MAX_KEYED, renderCard } from "./card";
-import { appliedSummary, count, noteLabel, scopeLabel } from "./labels";
+import { MAX_KEYED, NO_ANSWER_REASONS, renderCard } from "./card";
+import { appliedSummary, count, noteLabel, scopeLabel, UNDONE } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -274,7 +274,7 @@ export class ProsefixView extends ItemView {
 		const summary = appliedSummary(run);
 		if (summary) {
 			const line = el.createDiv({ cls: "prosefix-applied" });
-			line.createSpan({ cls: "prosefix-check", text: "✓ " });
+			if (summary !== UNDONE) line.createSpan({ cls: "prosefix-check", text: "✓ " });
 			line.appendText(summary);
 		}
 		const actions = el.createDiv({ cls: "prosefix-run-actions" });
@@ -375,8 +375,13 @@ export class ProsefixView extends ItemView {
 		} else {
 			button.disabled = true;
 			if (asked.state !== "running") {
+				// prosefix gives a why-not reason when it didn't ask the model, as after an answer (the re-run uses
+				// only remembered answers).
+				const unasked = openQuestions(asked).every(({ item }) => NO_ANSWER_REASONS.has(item.reason?.trim() ?? ""));
 				const text = modelFailure(asked)
 					? "No suggestions: the language model didn't answer."
+					: asked.hasModel && unasked
+					? "No suggestions: the language model wasn't asked about these."
 					: asked.hasModel
 					? "No suggestions: the language model left these questions to you."
 					: "No suggestions: this run didn't use a language model.";

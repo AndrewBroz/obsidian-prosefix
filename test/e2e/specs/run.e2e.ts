@@ -395,6 +395,20 @@ describe("Runs", function() {
 		});
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.original);
 		await noticeShown("Restored 2 notes.");
+		// The run now says it was undone, with no check mark and no claim that nothing was needed.
+		await expect(browser.$(`${NEWEST} .prosefix-applied`)).toHaveText("Undone. The notes are as they were before the run.");
+		await expect(browser.$(`${NEWEST} .prosefix-applied .prosefix-check`)).not.toExist();
+	});
+
+	it("accept without reviewing, then undo run, leaves the notes as they were", async function() {
+		await fixDrafts();
+		await (await browser.$(".prosefix-panel .prosefix-lazy")).click();
+		await idle();
+		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Undo run")).click();
+		await browser.waitUntil(async () => (await noteText("Drafts/essay.md")) === ESSAY.original, {
+			timeoutMsg: "essay.md was not restored after accepting",
+		});
+		expect(await noteText("Drafts/notes.md")).toBe(NOTES.original);
 	});
 
 	it("asks once about an edited note when Undo run is clicked twice", async function() {

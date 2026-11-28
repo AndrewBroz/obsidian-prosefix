@@ -35,7 +35,7 @@ const WORDS_QUESTION = /^Keep '[\s\S]*', or change it to '[\s\S]*'\?$/;
  * prosefix 0.3.1's reasons for a question without a model's answer. They say why no model answered, never why the
  * suggestion is right, so the Suggested line leaves them out.
  */
-const NO_ANSWER_REASONS = new Set(["no model configured", "model error"]);
+export const NO_ANSWER_REASONS = new Set(["no model configured", "model error"]);
 
 /** A message that reports what happened to the model rather than asking the person anything. */
 export function isLogMessage(message: string): boolean {
@@ -107,7 +107,8 @@ export function optionLabel(text: string, start: number | undefined, end: number
 export function suggestionText(item: ReviewItem, text: string): string | null {
 	if (item.suggestion == null) return null;
 	const what = item.suggestion === KEEP ? "keep it as it is" : optionLabel(text, item.start, item.end, item.suggestion);
-	const reason = item.reason?.trim() ?? "";
+	// A model often ends its reason with a full stop, which would sit before the comma: "(noun sense., 50% sure)".
+	const reason = (item.reason?.trim() ?? "").replace(/\.+$/, "");
 	const why = [NO_ANSWER_REASONS.has(reason) ? "" : reason, item.confidence == null ? "" : `${Math.round(item.confidence * 100)}% sure`]
 		.filter(Boolean)
 		.join(", ");

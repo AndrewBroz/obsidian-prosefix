@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../../src/runs/model";
-import { appliedSummary, count, noteLabel, scopeLabel } from "../../src/ui/labels";
+import { appliedSummary, count, noteLabel, scopeLabel, UNDONE } from "../../src/ui/labels";
 
 function run(scope: string, isFolder: boolean, total = 1): Run {
 	return { scope, isFolder, total } as Run;
@@ -34,9 +34,9 @@ describe("count", () => {
 });
 
 describe("appliedSummary", () => {
-	const note = (changes: number, questions: number, status = "unchanged"): Run["notes"][number] =>
+	const note = (changes: number, questions: number, status = "unchanged", reason = ""): Run["notes"][number] =>
 		({
-			status,
+			status, reason,
 			changes: Array.from({ length: changes }, () => ({})), questions: Array.from({ length: questions }, () => ({})),
 		}) as Run["notes"][number];
 	const done = (...notes: Run["notes"]): Run => ({ state: "done", notes } as Run);
@@ -59,5 +59,10 @@ describe("appliedSummary", () => {
 		expect(appliedSummary(done(note(0, 0), note(0, 0, "conflict")))).toBe("");
 		expect(appliedSummary(done(note(0, 0, "skipped")))).toBe("");
 		expect(appliedSummary(done(note(0, 0), note(0, 0, "skipped")))).toBe("No changes needed");
+	});
+
+	it("says a run was undone, not that it needed nothing", () => {
+		expect(appliedSummary(done(note(0, 0, "unchanged", "Restored.")))).toBe(UNDONE);
+		expect(appliedSummary(done(note(0, 0, "unchanged", "Restored."), note(0, 0)))).toBe(UNDONE);
 	});
 });
