@@ -1,0 +1,24 @@
+{
+  "original": "We bought bread, cheese and wine for the picnic on Saturday.\n",
+  "output": "We bought bread, cheese and wine for the picnic on Saturday.\n",
+  "changes": [],
+  "review": [
+    {
+      "pass": "stylefix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "serial-comma",
+      "message": "Comma before 'and'?",
+      "start": 0,
+      "end": 40,
+      "options": [
+        "We bought bread, cheese, and wine for the"
+      ],
+      "suggestion": "We bought bread, cheese, and wine for the",
+      "confidence": 0.81,
+      "reason": "Oxford style",
+      "key": "8b1d3f5a7c9e0b2d4f6a8c1e",
+      "explain": "Oxford style puts a comma before the last item in a list of three or more (bread, cheese, and wine)."
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, runCommand, settle, useFakeProsefix,
+	byText, captureConsole, consoleErrors, notices, openNote, PLUGIN_ID, reloadPlugin, runCommand, settle, useFakeProsefix,
 } from "../helpers";
 
 // Runs on the fixture folder Drafts/ against the fake prosefix, and answers its questions in the panel. Each test
@@ -272,6 +272,57 @@ describe("Runs", function() {
 		await settle();
 		expect(await browser.execute(() => document.activeElement?.textContent)).toBe("Cancel");
 		await nextRunEnds(before);
+	});
+
+	it("wraps a long option within a narrow panel", async function() {
+		const before = await newestId();
+		await browser.executeObsidian(async ({ app }, id) => {
+			await (app as unknown as Host).plugins.plugins[id]?.fix({ path: "Rules/long.md", isFolder: false });
+		}, PLUGIN_ID);
+		await nextRunEnds(before);
+		// About the narrowest a sidebar gets.
+		const fit = await browser.execute(() => {
+			const panel = document.querySelector<HTMLElement>(".prosefix-panel");
+			if (!panel) return null;
+			panel.style.width = "300px";
+			const card = panel.querySelector(".prosefix-runs > .prosefix-run .prosefix-card");
+			const option = card?.querySelector<HTMLElement>("button.prosefix-option");
+			const key = option?.querySelector(".prosefix-key");
+			const label = option?.querySelector("span:last-child");
+			if (!card || !option || !key || !label) return null;
+			const result = {
+				inside: option.getBoundingClientRect().right <= card.getBoundingClientRect().right + 0.5,
+				notCut: option.scrollWidth <= option.clientWidth,
+				wraps: label.getBoundingClientRect().height > key.getBoundingClientRect().height * 1.5,
+				keyOnFirstLine: Math.abs(key.getBoundingClientRect().top - label.getBoundingClientRect().top) < 2,
+				text: label.textContent,
+			};
+			panel.style.width = "";
+			return result;
+		});
+		expect(fit).toEqual({
+			inside: true, notCut: true, wraps: true, keyOnFirstLine: true, text: "We bought bread, cheese, and wine for the",
+		});
+	});
+
+	it("closes its modals when it unloads, and the run waiting on its dialog ends", async function() {
+		await fixDrafts();
+		// Review all, then the run dialog over it.
+		await (await byText(`${NEWEST} .prosefix-run-actions button`, "Review all")).click();
+		await browser.$(".modal.prosefix-review-modal").waitForExist();
+		await browser.executeObsidian(({ app }, id) => {
+			const plugin = (app as unknown as Host).plugins.plugins[id];
+			if (!plugin) return;
+			plugin.settings.showRunDialog = true;
+			const w = window as unknown as { e2eFixEnded?: boolean };
+			w.e2eFixEnded = false;
+			void plugin.fix({ path: "Drafts/essay.md", isFolder: false }).then(() => (w.e2eFixEnded = true));
+		}, PLUGIN_ID);
+		await byText(".modal-container .modal-title", "Fix essay.md");
+		expect(await browser.$$(".modal-container").length).toBe(2);
+		await reloadPlugin();
+		await browser.$(".modal-container").waitForExist({ reverse: true });
+		expect(await browser.execute(() => (window as unknown as { e2eFixEnded?: boolean }).e2eFixEnded)).toBe(true);
 	});
 
 	it("opens one run dialog for two quick requests", async function() {
