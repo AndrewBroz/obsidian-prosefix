@@ -36,6 +36,21 @@ describe("Settings", function() {
 		expect(await consoleErrors()).toEqual([]);
 	});
 
+	it("shows Fix capital letters, on by default", async function() {
+		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")));
+		const row = await browser.executeObsidian(({ app }, id) => {
+			const setting = (app as unknown as Host).setting;
+			setting.open();
+			setting.openTabById(id);
+			const items = Array.from(setting.activeTab?.containerEl.querySelectorAll(".setting-item") ?? []);
+			const item = items.find((el) => el.querySelector(".setting-item-name")?.textContent === "Fix capital letters");
+			const toggle = item?.querySelector(".checkbox-container");
+			setting.close();
+			return { found: Boolean(item), on: toggle?.classList.contains("is-enabled") ?? false };
+		}, PLUGIN_ID);
+		expect(row).toEqual({ found: true, on: true });
+	});
+
 	it("opens one Change model for two quick clicks", async function() {
 		await useFakeProsefix(mkdtempSync(path.join(tmpdir(), "prosefix-e2e-")));
 		const count = await browser.executeObsidian(async ({ app }, id) => {
