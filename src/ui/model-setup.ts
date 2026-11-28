@@ -162,9 +162,10 @@ export class ModelSetup {
 		}
 		const keyInput = field(keyArea, p.needsKey ? "API key" : "API key (optional)", "password");
 		const savedNote = body.createEl("p", { cls: "prosefix-faint", text: "prosefix uses the key you saved before." });
-		// Set when the saved key was refused: the user must enter it again.
-		let refused = false;
-		const savedKey = (): boolean => !refused && sameUrl(url(), this.current.url);
+		// The URL whose saved key was refused. For it the user enters the key again, even after editing the URL away
+		// and back, so a key typed meanwhile is used.
+		let refusedUrl: string | null = null;
+		const savedKey = (): boolean => sameUrl(url(), this.current.url) && !sameUrl(url(), refusedUrl);
 		const showKey = (): void => {
 			keyArea.toggle(!savedKey());
 			savedNote.toggle(savedKey());
@@ -176,8 +177,6 @@ export class ModelSetup {
 		const clear = (): void => result.empty();
 		urlInput?.addEventListener("input", () => {
 			clear();
-			// A refusal was for the URL then. Another URL, or the same one typed again, gets a fresh test.
-			refused = false;
 			showKey();
 		});
 		keyInput.addEventListener("input", clear);
@@ -185,7 +184,7 @@ export class ModelSetup {
 			const usingSaved = savedKey();
 			const ok = await this.test(p, url(), usingSaved ? null : keyInput, test, result);
 			if (ok === false && usingSaved) {
-				refused = true;
+				refusedUrl = url();
 				showKey();
 				result.empty();
 				renderError(result, "The saved key didn't work. Enter the key again.");

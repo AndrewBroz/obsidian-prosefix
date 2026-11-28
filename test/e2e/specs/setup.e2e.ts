@@ -213,18 +213,26 @@ describe("Setup", function() {
 		expect(readFileSync(path.join(state, "config.toml"), "utf8")).toContain('model = "typed-model"');
 	});
 
-	it("asks for the key again after a refusal, and not after the URL changes", async function() {
+	it("asks for the key again after a refusal, also after the URL is edited away and back", async function() {
 		// No saved key: the server refuses the test that runs at once.
-		await showServedModelStep(newState());
+		const state = newState();
+		await showServedModelStep(state);
 		await byText(`${PANEL} .prosefix-error`, "The saved key didn't work. Enter the key again.");
 		const key = browser.$(`${PANEL} input[type="password"]`);
 		await expect(key).toBeDisplayed();
-		// Editing the URL away and back clears the refusal: the next test tries the saved key again.
+		await key.setValue(KEY);
+		// Editing the URL away and back keeps the key field, and the key typed in it.
 		const url = browser.$(`${PANEL} input[type="url"]`);
 		await url.addValue("x");
 		await browser.keys("Backspace");
 		await expect(url).toHaveValue(SERVED.url);
-		await expect(key).not.toBeDisplayed();
+		await expect(key).toBeDisplayed();
+		await (await byText(`${PANEL} .prosefix-model-body button`, "Test")).click();
+		await browser.$(`${PANEL} select.dropdown`).waitForExist();
+		const calls = readFileSync(path.join(state, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Call);
+		const last = calls.filter((c) => c.argv.includes("--check-endpoint")).at(-1);
+		expect(last?.argv).toContain("--key-stdin");
+		expect(last?.stdin.split("\n")[0]).toBe(KEY);
 	});
 
 	it("status puts prosefix's endpoint error behind Show details", async function() {
