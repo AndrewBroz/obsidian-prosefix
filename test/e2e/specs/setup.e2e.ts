@@ -1,5 +1,5 @@
 import { browser, expect } from "@wdio/globals";
-import { existsSync, mkdtempSync, readFileSync, utimesSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { after, afterEach, before, describe, it } from "mocha";
@@ -43,6 +43,43 @@ async function showSetup() {
 
 function newState(): string {
 	return mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+}
+
+/** The endpoint doctor-model-error reports: set up, but not usable. */
+const SERVED = { url: "https://llm.example.test/v1", model: "served-model" };
+
+/** Writes the fake's config.toml, as its --setup does, with the made-up key. */
+function writeConfig(state: string, config: { url: string; model: string }) {
+	const lines = [`url = ${JSON.stringify(config.url)}`, `model = ${JSON.stringify(config.model)}`, `api_key = ${JSON.stringify(KEY)}`];
+	writeFileSync(path.join(state, "config.toml"), `${lines.join("\n")}\n`);
+}
+
+/** Opens the model step for a prosefix set up with SERVED, whose server lists only "stale-model". */
+async function showServedModelStep(state: string) {
+	await useFakeProsefix(state, { FAKE_PROSEFIX_DOCTOR: "doctor-model-error", FAKE_PROSEFIX_MODELS: "stale-model" });
+	await showSetup();
+	await expect(browser.$(`${PANEL} h3`)).toHaveText("Choose a language model", { wait: 10_000 });
+}
+
+/**
+ * The status row whose text contains `label`, or null before it is drawn. Obsidian 1.15 opens settings in a window
+ * of its own, out of the driver's reach, so the page reads the row.
+ */
+async function statusRow(label: string) {
+	return browser.executeObsidian(({ app }, label) => {
+		const tab = (app as unknown as { setting: { activeTab: { containerEl: HTMLElement } | null } }).setting.activeTab;
+		const rows = Array.from(tab?.containerEl.querySelectorAll(".prosefix-status-row") ?? []);
+		const found = rows.find((r) => r.textContent?.includes(label));
+		if (!found) return null;
+		return {
+			mark: found.querySelector(".prosefix-status-mark")?.textContent,
+			command: found.querySelector(".prosefix-command code")?.textContent,
+			// Not `error`: WebDriver reads a returned object with an `error` key as a failed command.
+			message: found.querySelector(".prosefix-error")?.textContent,
+			details: found.querySelector("details pre")?.textContent,
+			open: found.querySelector("details")?.open,
+		};
+	}, label);
 }
 
 /** How many runs the plugin holds. */
@@ -110,19 +147,8 @@ describe("Setup", function() {
 			setting.open();
 			setting.openTabById(id);
 		}, PLUGIN_ID);
-		// Obsidian 1.15 opens settings in a window of its own, out of the driver's reach, so the page reads the row.
-		const row = () => browser.executeObsidian(({ app }) => {
-			const tab = (app as unknown as { setting: { activeTab: { containerEl: HTMLElement } | null } }).setting.activeTab;
-			const rows = Array.from(tab?.containerEl.querySelectorAll(".prosefix-status-row") ?? []);
-			const found = rows.find((r) => r.textContent?.includes("LanguageTool"));
-			if (!found) return null;
-			return {
-				mark: found.querySelector(".prosefix-status-mark")?.textContent,
-				command: found.querySelector(".prosefix-command code")?.textContent,
-			};
-		});
-		await browser.waitUntil(async () => (await row()) !== null, { timeoutMsg: "no LanguageTool row" });
-		expect(await row()).toEqual({ mark: "✗", command: "brew install languagetool" });
+		await browser.waitUntil(async () => (await statusRow("LanguageTool")) !== null, { timeoutMsg: "no LanguageTool row" });
+		expect(await statusRow("LanguageTool")).toMatchObject({ mark: "✗", command: "brew install languagetool" });
 		await browser.executeObsidian(({ app }) => {
 			(app as unknown as { setting: { close(): void } }).setting.close();
 		});
@@ -155,6 +181,68 @@ describe("Setup", function() {
 		const config = path.join(state, "config.toml");
 		expect(existsSync(config)).toBe(true);
 		expect(readFileSync(config, "utf8")).toContain('model = "small-1"');
+	});
+
+	it("keeps the model prosefix is set up with when the server doesn't list it", async function() {
+		const state = newState();
+		writeConfig(state, SERVED);
+		await showServedModelStep(state);
+		// The URL is prosefix's own, so the saved key is used and the test runs at once.
+		const select = browser.$(`${PANEL} select.dropdown`);
+		await select.waitForExist({ timeout: 10_000 });
+		expect(await select.$$("option").map((o) => o.getText())).toEqual(["served-model (current)", "stale-model", "Other model…"]);
+		expect(await select.getValue()).toBe("served-model");
+		await (await byText(`${PANEL} .prosefix-actions button`, "Save")).click();
+		await browser.$(`${PANEL} .prosefix-runs`).waitForExist();
+		expect(readFileSync(path.join(state, "config.toml"), "utf8")).toContain('model = "served-model"');
+	});
+
+	it("saves a model name typed under Other model…", async function() {
+		const state = newState();
+		writeConfig(state, SERVED);
+		await showServedModelStep(state);
+		const select = browser.$(`${PANEL} select.dropdown`);
+		await select.waitForExist({ timeout: 10_000 });
+		const typed = browser.$(`${PANEL} .prosefix-model-body input[type="text"]`);
+		await expect(typed).not.toBeDisplayed();
+		await select.selectByVisibleText("Other model…");
+		await expect(typed).toBeDisplayed();
+		await typed.setValue("typed-model");
+		await (await byText(`${PANEL} .prosefix-actions button`, "Save")).click();
+		await browser.$(`${PANEL} .prosefix-runs`).waitForExist();
+		expect(readFileSync(path.join(state, "config.toml"), "utf8")).toContain('model = "typed-model"');
+	});
+
+	it("asks for the key again after a refusal, and not after the URL changes", async function() {
+		// No saved key: the server refuses the test that runs at once.
+		await showServedModelStep(newState());
+		await byText(`${PANEL} .prosefix-error`, "The saved key didn't work. Enter the key again.");
+		const key = browser.$(`${PANEL} input[type="password"]`);
+		await expect(key).toBeDisplayed();
+		// Editing the URL away and back clears the refusal: the next test tries the saved key again.
+		const url = browser.$(`${PANEL} input[type="url"]`);
+		await url.addValue("x");
+		await browser.keys("Backspace");
+		await expect(url).toHaveValue(SERVED.url);
+		await expect(key).not.toBeDisplayed();
+	});
+
+	it("status puts prosefix's endpoint error behind Show details", async function() {
+		await useFakeProsefix(newState(), { FAKE_PROSEFIX_DOCTOR: "doctor-model-error" });
+		await browser.executeObsidian(({ app }, id) => {
+			const setting = (app as unknown as { setting: { open(): void; openTabById(id: string): void } }).setting;
+			setting.open();
+			setting.openTabById(id);
+		}, PLUGIN_ID);
+		await browser.waitUntil(async () => (await statusRow("Language model")) !== null, { timeoutMsg: "no language model row" });
+		expect(await statusRow("Language model")).toMatchObject({
+			message: "prosefix can't use the language model it is set up with.",
+			details: "the API key variable PROSEFIX_LLM_API_KEY is not set",
+			open: false,
+		});
+		await browser.executeObsidian(({ app }) => {
+			(app as unknown as { setting: { close(): void } }).setting.close();
+		});
 	});
 
 	it("offers a reinstall when prosefix can't report its version, and starts no run", async function() {

@@ -172,7 +172,7 @@ export class SetupWizard {
 		else if (screen === "upgrade") this.showUpgrade(root, check);
 		else if (screen === "location") this.showLocation(root, check);
 		else if (screen === "error") this.showError(root, check);
-		else this.showModel(root);
+		else this.showModel(root, check);
 		// A reinstall is a Terminal command too.
 		if (WAITING.includes(screen) || versionFailed(check)) this.startPolling();
 	}
@@ -229,12 +229,15 @@ export class SetupWizard {
 		this.checkAgain(root);
 	}
 
-	private showModel(root: HTMLElement): void {
+	/** The model step. A model prosefix is set up with but can't use is filled in, to fix rather than retype. */
+	private showModel(root: HTMLElement, check: SetupCheck): void {
 		root.createEl("h3", { text: "Choose a language model" });
 		root.createEl("p", {
 			text: "prosefix asks a language model about the cases its rules can't settle; without one, it leaves those to you.",
 		});
-		this.model = new ModelSetup(this.plugin, root.createDiv(), () => this.onReady());
+		const endpoint = check.doctor?.endpoint;
+		const current = { url: endpoint?.url ?? null, model: endpoint?.model ?? null };
+		this.model = new ModelSetup(this.plugin, root.createDiv(), () => this.onReady(), current);
 		this.model.render();
 		const skip = root.createEl("a", { cls: "prosefix-faint-link", text: "Skip for now", href: "#" });
 		skip.addEventListener("click", (event) => {

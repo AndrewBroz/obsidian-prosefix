@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { defaultModel, explainFailure, newestFirst, OTHER, PROVIDERS, providerFor, sameUrl, type Provider } from "../../src/prosefix/providers";
+import {
+	defaultModel, explainFailure, modelOptions, newestFirst, OTHER, PROVIDERS, providerFor, sameUrl, type Provider,
+} from "../../src/prosefix/providers";
 
 describe("PROVIDERS", () => {
 	it("lists the five providers in order", () => {
@@ -110,5 +112,27 @@ describe("newestFirst", () => {
 
 	it("keeps prosefix's order without model_info", () => {
 		expect(newestFirst({ models: ["b", "a"] })).toEqual(["b", "a"]);
+	});
+});
+
+describe("modelOptions", () => {
+	it("puts the current model first when the endpoint doesn't list it", () => {
+		expect(modelOptions(["qwen3.8-flash-next"], "qwen3.6-35b-a3b")).toEqual([
+			{ value: "qwen3.6-35b-a3b", label: "qwen3.6-35b-a3b (current)" },
+			{ value: "qwen3.8-flash-next", label: "qwen3.8-flash-next" },
+		]);
+	});
+
+	it("marks a listed current model in place, keeping the order", () => {
+		expect(modelOptions(["new", "mid", "old"], "mid").map((o) => o.label)).toEqual(["new", "mid (current)", "old"]);
+	});
+
+	it("lists the current model alone when the endpoint lists none", () => {
+		expect(modelOptions([], "served")).toEqual([{ value: "served", label: "served (current)" }]);
+	});
+
+	it("leaves the list as it is without a current model", () => {
+		expect(modelOptions(["a", "b"], null)).toEqual([{ value: "a", label: "a" }, { value: "b", label: "b" }]);
+		expect(modelOptions([], null)).toEqual([]);
 	});
 });

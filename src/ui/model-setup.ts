@@ -5,12 +5,16 @@ import { type App, Modal, Notice } from "obsidian";
 import type ProsefixPlugin from "../main";
 import { errorDetails, PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { OLLAMA_PICKS, ollamaInstalled, ollamaModels, pullModel } from "../prosefix/ollama";
-import { defaultModel, explainFailure, newestFirst, PROVIDERS, providerFor, sameUrl, type Provider } from "../prosefix/providers";
+import {
+	defaultModel, explainFailure, modelOptions, newestFirst, PROVIDERS, providerFor, sameUrl, type Provider,
+} from "../prosefix/providers";
 import { POLL_MS } from "../setup-steps";
 import { openApp } from "./commands";
 import { renderError } from "./errors";
 
 const OLLAMA_DOWNLOAD = "https://ollama.com/download/mac";
+/** The dropdown value of "Other model…". */
+const OTHER_MODEL = "";
 
 /** The language model prosefix uses now, if any. */
 export interface CurrentModel {
@@ -42,8 +46,8 @@ function waiting(parent: HTMLElement, text: string): void {
 
 export class ModelSetup {
 	private provider: Provider | null;
-	/** The model to preselect: the current one, or one just downloaded. */
-	private wanted: string | null;
+	/** The Ollama model just downloaded, which is chosen first. */
+	private downloaded: string | null = null;
 	private body: HTMLElement | null = null;
 	private buttons = new Map<Provider["id"], HTMLElement>();
 	private ollamaBlurb: HTMLElement | null = null;
@@ -62,7 +66,6 @@ export class ModelSetup {
 		private current: CurrentModel = { url: null, model: null },
 	) {
 		this.provider = providerFor(current.url);
-		this.wanted = current.model;
 	}
 
 	render(): void {
@@ -225,8 +228,10 @@ export class ModelSetup {
 	}
 
 	/**
-	 * The model dropdown, in the order given, and Save. With no models listed, the user types the name.
-	 * `withTest` adds a Test button, for Ollama, whose models are listed before any test.
+	 * The model dropdown, in the order given, and Save. The model prosefix uses now is listed for its own URL even
+	 * when the endpoint doesn't list it, and is chosen then. "Other model…" opens a field for a name the endpoint
+	 * doesn't list; with no models listed, the field is all there is. `withTest` adds a Test button, for Ollama,
+	 * whose models are listed before any test.
 	 */
 	private showPicker(
 		out: HTMLElement, p: Provider, url: string, models: string[], key: () => string, latency: number | null,
@@ -234,19 +239,33 @@ export class ModelSetup {
 	): void {
 		out.empty();
 		if (latency !== null) out.createEl("p", { cls: "prosefix-faint", text: `It works. It answered in ${seconds(latency)}.` });
-		let model: () => string;
-		if (models.length > 0) {
+		const current = sameUrl(url, this.current.url) ? this.current.model : null;
+		const options = modelOptions(models, current);
+		let select: HTMLSelectElement | null = null;
+		if (options.length > 0) {
 			const wrap = out.createEl("label", { cls: "prosefix-field" });
 			wrap.createSpan({ text: "Model" });
-			const select = wrap.createEl("select", { cls: "dropdown" });
-			for (const m of models) select.createEl("option", { text: m, value: m });
-			const preselect = this.wanted && models.includes(this.wanted) ? this.wanted : defaultModel(p.id, models);
+			select = wrap.createEl("select", { cls: "dropdown" });
+			for (const o of options) select.createEl("option", { text: o.label, value: o.value });
+			// A model name is never empty, so the empty value can't be a model.
+			select.createEl("option", { text: "Other model…", value: OTHER_MODEL });
+			// A model just downloaded, then the current one, then the current model's name on another server.
+			const listed = (m: string | null): boolean => m !== null && options.some((o) => o.value === m);
+			const preselect = [this.downloaded, current, this.current.model].find(listed) ?? defaultModel(p.id, models);
 			if (preselect) select.value = preselect;
-			model = () => select.value;
-		} else {
-			const input = field(out, "Model", "text", "Model name");
-			model = () => input.value.trim();
 		}
+		const typed = field(out, select ? "Model name" : "Model", "text", "Model name");
+		const typedField = typed.parentElement;
+		const chosen = select;
+		const showTyped = (): void => {
+			typedField?.toggle(!chosen || chosen.value === OTHER_MODEL);
+		};
+		showTyped();
+		chosen?.addEventListener("change", () => {
+			showTyped();
+			if (chosen.value === OTHER_MODEL) typed.focus();
+		});
+		const model = (): string => (!chosen || chosen.value === OTHER_MODEL ? typed.value.trim() : chosen.value);
 		const actions = out.createDiv({ cls: "prosefix-actions" });
 		const result = out.createDiv();
 		if (withTest) {
@@ -273,7 +292,7 @@ export class ModelSetup {
 
 	private async save(p: Provider, url: string, model: string, key: string, button: HTMLButtonElement, out: HTMLElement): Promise<void> {
 		out.empty();
-		if (!model) return renderError(out, "Choose a model first.");
+		if (!model) return renderError(out, "Choose a model, or type its name, first.");
 		const generation = this.generation;
 		button.disabled = true;
 		out.createEl("p", { cls: "prosefix-faint", text: "Saving…" });
@@ -399,7 +418,7 @@ export class ModelSetup {
 			}, controller.signal);
 			if (!this.isCurrent(generation)) return;
 			this.pull = null;
-			this.wanted = model;
+			this.downloaded = model;
 			this.ollamaState = null;
 			await this.showOllama();
 		} catch (e) {

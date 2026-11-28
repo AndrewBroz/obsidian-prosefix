@@ -270,6 +270,20 @@ describe("fake prosefix", () => {
 		expect(report.endpoint.found).toBe(false);
 	});
 
+	it("doctor can report a model it can't use", () => {
+		const out = run(["--doctor", "--json"], { env: { FAKE_PROSEFIX_DOCTOR: "doctor-model-error" } });
+		const { endpoint } = JSON.parse(out.stdout) as DoctorReport;
+		expect(endpoint).toMatchObject({ found: false, url: "https://llm.example.test/v1", model: "served-model" });
+		expect(endpoint.error).toBeTruthy();
+	});
+
+	it("check-endpoint lists only FAKE_PROSEFIX_MODELS, all with one date", () => {
+		const env = { FAKE_PROSEFIX_MODELS: "stale-model,other" };
+		const check = JSON.parse(run(["--check-endpoint", "--json", "--url", "http://localhost:1234/v1"], { env }).stdout) as EndpointCheck;
+		expect(check.models).toEqual(["stale-model", "other"]);
+		expect(new Set(check.model_info?.map((m) => m.created))).toEqual(new Set([1677610602]));
+	});
+
 	it("check-endpoint reads the key from stdin", () => {
 		const state = tempDir();
 		const res = run(["--check-endpoint", "--json", "--url", "https://api.example.com/v1", "--key-stdin"], {

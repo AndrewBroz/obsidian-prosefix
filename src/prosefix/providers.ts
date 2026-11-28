@@ -73,6 +73,22 @@ export function newestFirst(check: Pick<EndpointCheck, "models" | "model_info">)
 	return [...dated, ...undated];
 }
 
+export interface ModelOption {
+	value: string;
+	label: string;
+}
+
+/**
+ * The model dropdown's options: the endpoint's models in the order given, with the model prosefix uses now marked
+ * "(current)". The current model comes first when the endpoint doesn't list it, as a server behind a pass-through
+ * may not. Saving then keeps a working setup unless the user picks another model.
+ */
+export function modelOptions(models: string[], current: string | null): ModelOption[] {
+	const options = models.map((m) => ({ value: m, label: m === current ? `${m} (current)` : m }));
+	if (current && !models.includes(current)) options.unshift({ value: current, label: `${current} (current)` });
+	return options;
+}
+
 /** The first model matching the provider's preferences, else the first model. */
 export function defaultModel(provider: Provider["id"], models: string[]): string | null {
 	for (const pattern of PREFERRED[provider]) {
