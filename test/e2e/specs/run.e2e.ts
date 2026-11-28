@@ -113,6 +113,11 @@ async function setEssayEditor(text: string) {
 	}, text);
 }
 
+/** Waits for a notice. Undo shows its notice after it has saved the run, a moment after the note is restored. */
+async function noticeShown(text: string) {
+	await browser.waitUntil(async () => (await notices()).includes(text), { timeoutMsg: `no notice "${text}"` });
+}
+
 /** The open questions' keys in the newest run. */
 async function openKeys(): Promise<string[]> {
 	return browser.executeObsidian(({ app }, id) => {
@@ -328,7 +333,7 @@ describe("Runs", function() {
 			timeoutMsg: "essay.md was not restored",
 		});
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.original);
-		expect(await notices()).toContain("Restored 2 notes.");
+		await noticeShown("Restored 2 notes.");
 	});
 
 	it("review all lists the changes", async function() {
@@ -373,7 +378,7 @@ describe("Runs", function() {
 		await browser.waitUntil(async () => (await noteText("Drafts/essay.md")) === typed, {
 			timeoutMsg: "the editor doesn't hold the text the run read",
 		});
-		expect(await notices()).toContain("Restored 1 note.");
+		await noticeShown("Restored 1 note.");
 		await setEssayEditor(ESSAY.original);
 	});
 
