@@ -43,11 +43,14 @@ describe("minimalEdit", () => {
 	});
 
 	it("keeps a pair whole when the suffix would start inside it", () => {
-		const before = "a😀";
-		const after = "a😁";
+		// U+1F600 and U+1F200 share their low surrogate (DE00) and differ in the high one, so the common suffix
+		// would start inside the pair.
+		const before = "a\u{1F600}";
+		const after = "a\u{1F200}";
+		expect(before.charCodeAt(2)).toBe(after.charCodeAt(2));
 		const e = minimalEdit(before, after);
+		expect(e).toEqual({ from: 1, to: 3, text: "\u{1F200}" });
 		expect(e && apply(before, e)).toBe(after);
-		expect(e?.from).toBe(1);
 	});
 });
 

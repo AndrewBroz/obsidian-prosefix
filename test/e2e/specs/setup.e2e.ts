@@ -5,11 +5,11 @@ import * as path from "node:path";
 import { after, afterEach, before, describe, it } from "mocha";
 
 import {
-	byText, captureConsole, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, runCommand, setLocal, settle, useFakeProsefix,
+	byText, captureConsole, consoleErrors, FAKE_PROSEFIX, PLUGIN_ID, setLocal, settle, useFakeProsefix,
 } from "../helpers";
 
-// The guided setup in the panel and the status in settings, against the fake prosefix. The tests follow one user
-// through setup, so they run in order.
+// The guided setup in the panel and the status in settings, against the fake prosefix. Each test sets up the
+// prosefix it needs, with its own state folder, and shows the setup again, so it can run on its own.
 
 const PANEL = ".prosefix-panel";
 /** A made-up key. The fake accepts any key for a hosted provider. */
@@ -21,7 +21,11 @@ interface Call {
 }
 
 type Host = {
-	plugins: { plugins: Record<string, { fix(target: { path: string; isFolder: boolean }): Promise<void>; controller: { runs: unknown[] } }> };
+	plugins: {
+		plugins: Record<string, {
+			fix(target: { path: string; isFolder: boolean }): Promise<void>; showSetup(): Promise<void>; controller: { runs: unknown[] };
+		}>;
+	};
 };
 
 /** The plugin remembers prosefix's version until the executable changes, so a new fake version needs a touch. */
@@ -30,13 +34,25 @@ function touchFake() {
 	utimesSync(FAKE_PROSEFIX, now, now);
 }
 
+/** Shows the guided setup in the panel, which checks prosefix again. */
+async function showSetup() {
+	await browser.executeObsidian(async ({ app }, id) => {
+		await (app as unknown as Host).plugins.plugins[id]?.showSetup();
+	}, PLUGIN_ID);
+}
+
+function newState(): string {
+	return mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+}
+
 /** How many runs the plugin holds. */
 async function runCount(): Promise<number> {
 	return browser.executeObsidian(({ app }, id) => (app as unknown as Host).plugins.plugins[id]?.controller.runs.length ?? 0, PLUGIN_ID);
 }
 
 describe("Setup", function() {
-	const state = mkdtempSync(path.join(tmpdir(), "prosefix-e2e-"));
+	/** The HOME for this spec: a folder without prosefix in it. */
+	const home = newState();
 	/** HOME and PATH as they were, or null until `before` has read them. */
 	let saved: { home?: string; path?: string } | null = null;
 
@@ -49,7 +65,7 @@ describe("Setup", function() {
 			process.env.HOME = home;
 			process.env.PATH = "/usr/bin:/bin";
 			return before;
-		}, state);
+		}, home);
 	});
 
 	after(async function() {
@@ -70,7 +86,7 @@ describe("Setup", function() {
 
 	it("shows guided setup when prosefix is missing", async function() {
 		await setLocal({ prosefixPath: "", extraPath: "", extraEnv: "" });
-		await runCommand("open-panel");
+		await showSetup();
 		await expect(browser.$(`${PANEL} h3`)).toHaveText("Install prosefix", { wait: 10_000 });
 		// With Homebrew found, the command names brew by its full path, so it works before brew is on the PATH.
 		const command = browser.$(`${PANEL} .prosefix-command`);
@@ -79,13 +95,16 @@ describe("Setup", function() {
 	});
 
 	it("moves on by itself once prosefix appears", async function() {
+		await setLocal({ prosefixPath: "", extraPath: "", extraEnv: "" });
+		await showSetup();
+		await expect(browser.$(`${PANEL} h3`)).toHaveText("Install prosefix", { wait: 10_000 });
 		// The next step chooses the language model, as this doctor report has none.
-		await useFakeProsefix(state, { FAKE_PROSEFIX_DOCTOR: "doctor-no-model" });
+		await useFakeProsefix(newState(), { FAKE_PROSEFIX_DOCTOR: "doctor-no-model" });
 		await expect(browser.$(`${PANEL} h3`)).toHaveText("Choose a language model", { wait: 5000 });
 	});
 
 	it("status lists the missing tool", async function() {
-		await useFakeProsefix(state);
+		await useFakeProsefix(newState());
 		await browser.executeObsidian(({ app }, id) => {
 			const setting = (app as unknown as { setting: { open(): void; openTabById(id: string): void } }).setting;
 			setting.open();
@@ -110,7 +129,10 @@ describe("Setup", function() {
 	});
 
 	it("model setup tests and saves with the key on stdin", async function() {
-		// The panel still shows the model step from above.
+		const state = newState();
+		await useFakeProsefix(state, { FAKE_PROSEFIX_DOCTOR: "doctor-no-model" });
+		await showSetup();
+		await expect(browser.$(`${PANEL} h3`)).toHaveText("Choose a language model", { wait: 10_000 });
 		await (await byText(`${PANEL} .prosefix-provider`, "OpenAI")).click();
 		await browser.$(`${PANEL} input[type="password"]`).setValue(KEY);
 		await (await byText(`${PANEL} .prosefix-model-body button`, "Test")).click();
@@ -136,6 +158,7 @@ describe("Setup", function() {
 	});
 
 	it("offers a reinstall when prosefix can't report its version, and starts no run", async function() {
+		const state = newState();
 		await useFakeProsefix(state, { FAKE_PROSEFIX_VERSION: "unknown" });
 		touchFake();
 		const before = await runCount();

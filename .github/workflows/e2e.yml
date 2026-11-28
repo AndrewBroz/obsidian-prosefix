@@ -2,7 +2,7 @@ name: E2E tests
 
 # End-to-end tests in real Obsidian (wdio-obsidian-service), on manifest.json's minAppVersion and the latest release.
 # They run on macOS: the plugin runs prosefix only there, and shows a notice on other systems. The Obsidian downloads
-# are cached in .obsidian-cache, keyed on the versions under test.
+# are cached in .obsidian-cache, keyed on the runner's system and architecture and the versions under test.
 on:
   push:
     # Branches only: a version tag runs this suite through release.yml, which needs it before publishing.
@@ -51,7 +51,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .obsidian-cache
-          key: obsidian-cache-${{ runner.os }}-${{ hashFiles('obsidian-versions-lock.txt') }}
+          key: obsidian-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('obsidian-versions-lock.txt') }}
 
       - name: Run the e2e tests
         env:

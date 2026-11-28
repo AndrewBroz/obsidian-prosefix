@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -91,7 +92,8 @@ describe("fake prosefix", () => {
 		const first = essay?.review?.filter(isQuestion)[0];
 		expect(first?.suggestion).toBe("licence");
 		expect(essay?.review?.filter(isQuestion)[1]?.suggestion).toBeNull();
-		expect(essay?.input_sha256).toMatch(/^[0-9a-f]{64}$/);
+		const original = (JSON.parse(readFileSync(join(FAKE_DIR, "notes", "essay.json"), "utf8")) as { original: string }).original;
+		expect(essay?.input_sha256).toBe(createHash("sha256").update(original, "utf8").digest("hex"));
 	});
 
 	it("gives every question a rule, for each kind of question", () => {
@@ -334,6 +336,76 @@ describe("fake prosefix", () => {
 		expect((out[0] as FileLine).path).toBe(path);
 		expect((out[0] as FileLine).status).toBe("changed");
 		expect((out[1] as SummaryLine).type).toBe("summary");
+	});
+
+	it("reports a missing path as a file line and exits 0, as prosefix 0.3.0 does", () => {
+		const dir = vault();
+		const missing = join(dir, "gone.md");
+		const res = run(["--json-lines", missing, join(dir, "essay.md")]);
+		expect(res.status).toBe(0);
+		const files = fileLines(res.stdout);
+		expect(files[0]).toEqual({
+			type: "file", path: missing, status: "error", reason: "no such file", settings: expect.any(Object) as unknown,
+		});
+		expect(files[1]?.status).toBe("changed");
+	});
+
+	it("rejects a flag missing its value, as argparse does", () => {
+		const res = spawnSync(FAKE, ["--json-lines", "/x.md", "--llm"], {
+			encoding: "utf8", env: { ...process.env, FAKE_PROSEFIX_STATE: tempDir() },
+		});
+		expect(res.status).toBe(2);
+		expect(res.stderr).toContain("argument --llm: expected one argument");
+		expect(res.stdout).toBe("");
+	});
+
+	it("lists a decision's effect among the changes from the original", () => {
+		const dir = vault();
+		const state = tempDir();
+		const path = join(dir, "essay.md");
+		const original = readFileSync(path, "utf8");
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		const licence = first?.review?.filter(isQuestion).find((q) => q.options?.includes("licence"));
+		const body = JSON.stringify({ decisions: [{ path, key: licence?.key, choice: "licence" }] });
+		expect(run(["--decide"], { input: body, state }).status).toBe(0);
+		// The note still holds its original text, so the run reports the fixture's changes and the decision's.
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		const changes = second?.changes ?? [];
+		expect(changes.map((c) => c.id)).toEqual(["s1", "s2", "u1"]);
+		// Applied to the input, from the end, the changes give the output.
+		let text = original;
+		for (const c of [...changes].sort((a, b) => b.start - a.start)) {
+			expect(text.slice(c.start, c.end)).toBe(c.before);
+			text = text.slice(0, c.start) + c.after + text.slice(c.end);
+		}
+		expect(text).toBe(second?.output);
+		expect(changes[2]).toMatchObject({ before: "s", after: "c", line: 2, decided_by: "user" });
+	});
+
+	it("keeps a user change from splitting a surrogate pair", () => {
+		const dir = tempDir();
+		const path = join(dir, "essay.md");
+		const output = (JSON.parse(readFileSync(join(FAKE_DIR, "notes", "essay.json"), "utf8")) as { output: string }).output;
+		// The note's U+1F389 shares its high surrogate with U+1F189, so a naive common prefix would end inside the
+		// pair, and its low surrogate with U+1F789, so a naive common suffix would start inside it.
+		for (const emoji of ["\u{1F189}", "\u{1F789}"]) {
+			writeFileSync(path, output.replace("\u{1F389}", emoji));
+			const change = fileLines(run(["--json-lines", path]).stdout)[0]?.changes?.[0];
+			expect(change).toMatchObject({ id: "u1", before: emoji, after: "\u{1F389}" });
+		}
+	});
+
+	it("carries an answer over only to the one question it fits", () => {
+		const dir = vault();
+		const state = tempDir();
+		const path = join(dir, "essay.md");
+		const first = fileLines(run(["--json-lines", path], { state }).stdout)[0];
+		writeFileSync(path, first?.output ?? "");
+		// Both questions offer their own two words; an answer fits a question only with the same word and options.
+		const wrong = { path, key: "old-1", choice: "practice", word: "practise", options: ["practise", "practice"] };
+		expect(run(["--decide"], { input: JSON.stringify({ decisions: [wrong] }), state }).status).toBe(0);
+		const second = fileLines(run(["--json-lines", "--llm", "cached", path], { state }).stdout)[0];
+		expect(second?.review?.filter(isQuestion)).toHaveLength(2);
 	});
 
 	it("treats a file with no fixture as unchanged", () => {
