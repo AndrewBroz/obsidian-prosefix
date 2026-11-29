@@ -1,6 +1,8 @@
 // Live preview draws a table as a widget of rendered cells, so the marks' decorations (marks.ts) don't reach its
 // words. This finds each mark that lies in a table cell, and the same words in the rendered cell, and draws them as CSS
-// highlights: they style text without changing Obsidian's DOM. A click on a highlight pins its mark's popover.
+// highlights: they style text without changing Obsidian's DOM. CodeMirror can't place a popover inside a widget, so
+// a table's marks have their own: shown while the pointer is over a mark, and kept open by a click on it, which
+// doesn't open the cell's editor. A click elsewhere, Escape or scrolling closes it.
 import type { Text } from "@codemirror/state";
 import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { Mark } from "./marks";
@@ -150,24 +152,116 @@ function place(view: EditorView, marks: Mark[]): Placed[] {
 	return placed;
 }
 
-/** Draws the marks of `marksOf(state)` in the editor's tables, again whenever they, the note or the tables change. */
-export function tableMarks(marksOf: (view: EditorView) => Mark[]): ViewPlugin<object> {
+/**
+ * Draws the marks of `marksOf(view)` in the editor's tables, again whenever they, the note or the tables change.
+ * `popover` builds a mark's popover; it calls `close` to close it.
+ */
+export function tableMarks(
+	marksOf: (view: EditorView) => Mark[],
+	popover: (mark: Mark, close: () => void) => HTMLElement,
+): ViewPlugin<object> {
 	return ViewPlugin.fromClass(class {
 		private win: Window | null;
+		private doc: Document;
 		private observer: MutationObserver;
 		private frame = 0;
+		/** The open popover, its mark, and whether a click keeps it open. */
+		private open: { el: HTMLElement; mark: Mark; pinned: boolean } | null = null;
+		/** A hover popover closes a moment after the pointer leaves its mark, so the pointer can reach it. */
+		private leaving = 0;
 
 		constructor(private view: EditorView) {
-			this.win = view.dom.ownerDocument.defaultView;
+			this.doc = view.dom.ownerDocument;
+			this.win = this.doc.defaultView;
 			// Obsidian redraws a table's cells after an edit, and when a cell's editor closes, without a CodeMirror update.
 			this.observer = new MutationObserver(() => this.schedule());
 			this.observer.observe(view.contentDOM, { childList: true, subtree: true, characterData: true });
+			// The window's capture phase comes before the table's own handlers, which open the cell's editor on a press.
+			this.win?.addEventListener("pointerdown", this.press, true);
+			this.win?.addEventListener("mousedown", this.swallow, true);
+			this.win?.addEventListener("click", this.swallow, true);
+			this.doc.addEventListener("keydown", this.keydown, true);
+			this.doc.addEventListener("scroll", this.close, true);
+			view.dom.addEventListener("mousemove", this.mousemove);
+			view.dom.addEventListener("mouseleave", this.mousemove);
 			this.schedule();
 		}
 
 		update(update: ViewUpdate): void {
 			if (update.docChanged || update.viewportChanged || update.transactions.length > 0) this.schedule();
 		}
+
+		/** True from a press on a mark until its click, whose mouse events the table mustn't see. */
+		private pressed = false;
+
+		private press = (event: PointerEvent): void => {
+			this.pressed = false;
+			const target = event.target as Node | null;
+			const element = target?.instanceOf(Element) ? target : target?.parentElement;
+			if (element?.closest(".prosefix-table-popover")) return;
+			const mark = event.button === 0 ? tableMarkAt(this.view, event.clientX, event.clientY) : undefined;
+			if (!mark) {
+				this.close();
+				return;
+			}
+			this.pressed = true;
+			event.preventDefault();
+			event.stopPropagation();
+			this.show(mark, true);
+		};
+
+		private swallow = (event: MouseEvent): void => {
+			if (!this.pressed) return;
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.type === "click") this.pressed = false;
+		};
+
+		private mousemove = (event: MouseEvent): void => {
+			if (this.open?.pinned) return;
+			const mark = event.type === "mousemove" ? tableMarkAt(this.view, event.clientX, event.clientY) : undefined;
+			if (mark) this.show(mark, false);
+			else if (this.open && !this.leaving) this.leaving = this.win?.setTimeout(this.close, 300) ?? 0;
+		};
+
+		private stay = (): void => {
+			this.win?.clearTimeout(this.leaving);
+			this.leaving = 0;
+		};
+
+		private keydown = (event: KeyboardEvent): void => {
+			if (event.key === "Escape" && this.open) this.close();
+		};
+
+		private show(mark: Mark, pinned: boolean): void {
+			this.stay();
+			if (this.open?.mark === mark) {
+				this.open.pinned ||= pinned;
+				return;
+			}
+			this.close();
+			const range = (this.win && drawn.get(this.win)?.get(this.view)?.find((p) => p.mark === mark))?.range;
+			if (!range) return;
+			const el = this.doc.body.createDiv({ cls: "prosefix-table-popover" });
+			el.appendChild(popover(mark, this.close));
+			// Hovering the popover itself keeps it, so its buttons can be reached.
+			el.addEventListener("mouseenter", this.stay);
+			el.addEventListener("mouseleave", () => {
+				if (!this.open?.pinned) this.close();
+			});
+			const rect = range.getBoundingClientRect();
+			const height = el.offsetHeight;
+			const below = rect.bottom + 4 + height <= (this.win?.innerHeight ?? Infinity);
+			el.style.setProperty("left", `${Math.round(rect.left)}px`);
+			el.style.setProperty("top", `${Math.round(below ? rect.bottom + 4 : rect.top - 4 - height)}px`);
+			this.open = { el, mark, pinned };
+		}
+
+		private close = (): void => {
+			this.stay();
+			this.open?.el.remove();
+			this.open = null;
+		};
 
 		private schedule(): void {
 			if (!this.win || this.frame) return;
@@ -180,6 +274,8 @@ export function tableMarks(marksOf: (view: EditorView) => Mark[]): ViewPlugin<ob
 		private draw(): void {
 			if (!this.win) return;
 			const placed = place(this.view, marksOf(this.view));
+			// A popover whose mark is no longer drawn has nothing to point at.
+			if (this.open && !placed.some((p) => p.mark === this.open?.mark)) this.close();
 			const views = drawn.get(this.win) ?? new Map<EditorView, Placed[]>();
 			const before = views.get(this.view) ?? [];
 			if (placed.length === 0 && before.length === 0) return;
@@ -190,6 +286,12 @@ export function tableMarks(marksOf: (view: EditorView) => Mark[]): ViewPlugin<ob
 
 		destroy(): void {
 			this.observer.disconnect();
+			this.win?.removeEventListener("pointerdown", this.press, true);
+			this.win?.removeEventListener("mousedown", this.swallow, true);
+			this.win?.removeEventListener("click", this.swallow, true);
+			this.doc.removeEventListener("keydown", this.keydown, true);
+			this.doc.removeEventListener("scroll", this.close, true);
+			this.close();
 			if (!this.win) return;
 			if (this.frame) this.win.cancelAnimationFrame(this.frame);
 			drawn.get(this.win)?.delete(this.view);

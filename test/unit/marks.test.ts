@@ -42,3 +42,22 @@ describe("mapMarks", () => {
 		expect(after([deletion], 0, 1, "We")).toEqual([`@${at + 1}`]);
 	});
 });
+
+describe("mapMarks across spacing", () => {
+	const TABLE = "| a | it works—mostly |\n| --- | --- |\n| b | recieve |\n";
+	const state = EditorState.create({ doc: TABLE });
+	const at = (text: string): ChangeMark =>
+		({ kind: "change", from: TABLE.indexOf(text), to: TABLE.indexOf(text) + text.length, runId: "r", path: "n.md", change: {} as AppliedChange, undone: false });
+
+	it("keeps marks when a table's columns are padded in one rewrite", () => {
+		const padded = "| a   | it works—mostly |\n| --- | --------------- |\n| b   | recieve         |\n";
+		const tr = state.update({ changes: { from: 0, to: TABLE.length, insert: padded } });
+		expect(mapMarks([at("—"), at("recieve")], tr).map((m) => tr.newDoc.sliceString(m.from, m.to))).toEqual(["—", "recieve"]);
+	});
+
+	it("drops a mark when a space is typed inside its words", () => {
+		const where = TABLE.indexOf("recieve") + 3;
+		const tr = state.update({ changes: { from: where, to: where, insert: " " } });
+		expect(mapMarks([at("recieve")], tr)).toEqual([]);
+	});
+});
