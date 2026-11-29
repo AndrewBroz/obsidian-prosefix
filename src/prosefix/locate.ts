@@ -9,7 +9,7 @@ export const MAC_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
  * The first prosefix release with the JSON contract this plugin reads. Its `--settings` names the guide "Automatic"
  * means for a note.
  */
-export const MIN_VERSION = "0.5.0";
+export const MIN_VERSION = "0.6.0";
 
 export function searchPath(env: NodeJS.ProcessEnv, extraPath: string[], home: string): string[] {
 	const fromEnv = (env.PATH ?? "").split(delimiter).filter(Boolean);

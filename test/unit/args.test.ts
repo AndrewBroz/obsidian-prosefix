@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runArgs, settingsArgs, TIERS, type RunOptions } from "../../src/prosefix/args";
 
-const defaults: RunOptions = { english: "detect", style: "", model: "auto", skip: [], jobs: null, timeout: null };
+const defaults: RunOptions = { english: "detect", style: "", model: "auto", skip: [], straightQuotes: false, jobs: null, timeout: null };
 
 describe("runArgs", () => {
 	it("passes only the paths for default options", () => {
@@ -9,9 +9,9 @@ describe("runArgs", () => {
 	});
 
 	it("maps every option to its flag", () => {
-		const opts: RunOptions = { english: "uk", style: "oxford", model: "none", skip: ["commas", "typos"], jobs: 2, timeout: 30 };
+		const opts: RunOptions = { english: "uk", style: "oxford", model: "none", skip: ["commas", "typos"], straightQuotes: true, jobs: 2, timeout: 30 };
 		expect(runArgs(opts, { paths: ["/v/a.md"] })).toEqual([
-			"--json-lines", "--target", "uk", "--style", "oxford", "--skip", "commas,typos",
+			"--json-lines", "--target", "uk", "--style", "oxford", "--skip", "commas,typos", "--quote-marks", "straight",
 			"--llm", "none", "--jobs", "2", "--timeout", "30", "/v/a.md",
 		]);
 	});
@@ -27,7 +27,7 @@ describe("runArgs", () => {
 	});
 
 	it("asks for settings with the flags that decide them, and no run's flags", () => {
-		const opts: RunOptions = { english: "uk", style: "", model: "none", skip: ["commas"], jobs: 2, timeout: 30 };
+		const opts: RunOptions = { english: "uk", style: "", model: "none", skip: ["commas"], straightQuotes: false, jobs: 2, timeout: 30 };
 		expect(settingsArgs(opts, ["/v/Drafts"])).toEqual(["--settings", "--json", "--target", "uk", "--skip", "commas", "/v/Drafts"]);
 	});
 
