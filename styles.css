@@ -796,7 +796,7 @@ button.prosefix-lazy {
 	padding: 0 0 var(--size-4-2) var(--size-4-4);
 }
 
-.prosefix-check {
+.prosefix-check-option {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2);

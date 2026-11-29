@@ -3,7 +3,7 @@
 // show this again", the choices become the defaults (rememberRunChoices). "Match the note" names the variety prosefix
 // finds in the notes, and "Automatic" the guide it will use. prosefix is asked when the dialog opens and each time
 // the English variety changes.
-import { type App, Modal, Setting } from "obsidian";
+import { type App, type DropdownComponent, Modal, Setting } from "obsidian";
 import type { English, ModelUse, RunOptions, StyleGuide } from "../prosefix/args";
 import type { SettingsReport } from "../prosefix/contract";
 import {
@@ -16,10 +16,10 @@ export class RunDialog extends Modal {
 	private options: RunOptions;
 	private dontAskAgain = false;
 	private ran = false;
-	/** The style guide list's "Automatic" entry, renamed once prosefix says which guide that is. */
-	private automatic: HTMLOptionElement | null = null;
-	/** The English variety list's "Match the note" entry, renamed once prosefix says which variety the notes are in. */
-	private match: HTMLOptionElement | null = null;
+	/** The style guide list, whose "Automatic" entry is renamed once prosefix says which guide that is. */
+	private styles: DropdownComponent | null = null;
+	/** The English variety list, whose "Match the note" entry is renamed once prosefix says which variety the notes are in. */
+	private varieties: DropdownComponent | null = null;
 	/** Counts the questions to prosefix, so an answer to an older one is dropped. */
 	private asked = 0;
 
@@ -50,13 +50,13 @@ export class RunDialog extends Modal {
 					this.options.english = v as English;
 					void this.nameAutomatic();
 				});
-			this.match = d.selectEl.querySelector<HTMLOptionElement>('option[value="detect"]');
+			this.varieties = d;
 		});
 		new Setting(el).setName("Style guide").addDropdown((d) => {
 			d.addOptions(STYLE_LABELS)
 				.setValue(this.options.style)
 				.onChange((v) => (this.options.style = v as StyleGuide));
-			this.automatic = d.selectEl.querySelector<HTMLOptionElement>('option[value=""]');
+			this.styles = d;
 		});
 		new Setting(el).setName("Language model").addDropdown((d) => d
 			.addOptions(MODEL_LABELS)
@@ -107,7 +107,7 @@ export class RunDialog extends Modal {
 		new Setting(details).setName("Checks to include").setHeading();
 		const list = details.createDiv({ cls: "prosefix-checks" });
 		for (const [tier, label] of Object.entries(CHECK_LABELS)) {
-			const row = list.createEl("label", { cls: "prosefix-check" });
+			const row = list.createEl("label", { cls: "prosefix-check-option" });
 			const box = row.createEl("input", { type: "checkbox" });
 			box.checked = !options.skip.includes(tier);
 			box.addEventListener("change", () => {
@@ -133,10 +133,10 @@ export class RunDialog extends Modal {
 		const options = { ...this.options };
 		const report = await this.describe(options).catch(() => null);
 		if (asked !== this.asked) return;
-		if (this.automatic) this.automatic.text = (report && automaticLabel(report)) ?? STYLE_LABELS[""];
+		rename(this.styles, "", (report && automaticLabel(report)) ?? STYLE_LABELS[""]);
 		const found = options.english === "detect" ? report : await this.describe({ ...options, english: "detect" }).catch(() => null);
-		if (asked !== this.asked || !this.match) return;
-		this.match.text = (found && matchLabel(found)) ?? ENGLISH_LABELS.detect;
+		if (asked !== this.asked) return;
+		rename(this.varieties, "detect", (found && matchLabel(found)) ?? ENGLISH_LABELS.detect);
 	}
 
 	/** Brings the dialog forward for a second run request: focus goes to its first control. */
@@ -154,4 +154,12 @@ export class RunDialog extends Modal {
 		this.contentEl.empty();
 		if (!this.ran) this.onCancel();
 	}
+}
+
+/** Renames a dropdown's entry. Setting the value again makes Obsidian fit the list's width to the new words. */
+function rename(dropdown: DropdownComponent | null, value: string, text: string): void {
+	const option = dropdown?.selectEl.querySelector<HTMLOptionElement>(`option[value="${value}"]`);
+	if (!dropdown || !option) return;
+	option.text = text;
+	dropdown.setValue(dropdown.getValue());
 }
