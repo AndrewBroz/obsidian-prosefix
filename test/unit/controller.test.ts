@@ -8,7 +8,7 @@ import { PLAIN_MESSAGES, Prosefix, ProsefixError } from "../../src/prosefix/cli"
 import type { Answer, Decision, ReviewItem } from "../../src/prosefix/contract";
 import { ANSWER_NOT_APPLIED, QUESTIONS_CHANGED, RunController } from "../../src/runs/controller";
 import type { Run } from "../../src/runs/model";
-import { appliedCount, openQuestions, undoneCount } from "../../src/runs/model";
+import { alikeIn, appliedCount, openQuestions, undoneCount } from "../../src/runs/model";
 import type { NoteIO } from "../../src/runs/notes-io";
 import { RunStore } from "../../src/runs/store";
 import { editorHolds, editorLineEnds, sha256 } from "../../src/text";
@@ -907,6 +907,18 @@ describe("undoing one change", () => {
 		// The whole note still goes back to how it was.
 		expect(await ctl.undoNote(run.id, LATE)).toBe("restored");
 		expect(io.notes.get(LATE)).toBe(fixture("late").original);
+	});
+
+	it("undoes every change alike to one, and redoes them", async () => {
+		const { io, ctl, run } = await lateRun();
+		const apostrophe = byAfter(run, LATE, "’");
+		expect(alikeIn(run, apostrophe)).toHaveLength(2);
+		expect(await ctl.flipAlike(run.id, apostrophe)).toEqual(["undone", "undone"]);
+		expect(note(run, LATE).changes.filter((c) => c.undone).map((c) => c.after)).toEqual(["’", "’"]);
+		expect(io.notes.get(LATE)).not.toContain("’ ");
+		expect(appliedCount(run)).toBe(5);
+		expect(await ctl.flipAlike(run.id, apostrophe)).toEqual(["redone", "redone"]);
+		expect(io.notes.get(LATE)).toBe(fixture("late").output);
 	});
 
 	it("undoes a change in a note open in an editor", async () => {

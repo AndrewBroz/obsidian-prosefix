@@ -66,6 +66,23 @@ export const NOT_UNDONE: Partial<Record<ChangeUndo, string>> = {
 	missing: "The note was moved or deleted.",
 };
 
+/** The button for every change alike to one (alikeIn): "Undo all 5", or "Redo all 5" when they are undone. */
+export function alikeButton(change: AppliedChange, n: number): string {
+	return `${change.undone ? "Redo" : "Undo"} all ${n.toLocaleString()}`;
+}
+
+/**
+ * What flipping the alike changes did: "Undid 5 changes.", or with some left, how many and why the first was.
+ * `undo` is what was asked.
+ */
+export function alikeSaid(undo: boolean, results: ChangeUndo[]): string {
+	const done = results.filter((r) => r === "undone" || r === "redone").length;
+	const verb = undo ? "Undid" : "Redid";
+	const left = results.find((r) => NOT_UNDONE[r]);
+	if (!left) return `${verb} ${count(done, "change", "changes")}.`;
+	return `${verb} ${done.toLocaleString()} of ${count(results.length, "change", "changes")}. ${NOT_UNDONE[left]}`;
+}
+
 /** Hides every mark of a run in one note: on a mark's popover, and in the panel, which shows them again. */
 export const HIDE_NOTE_MARKS = "Hide marks in this note";
 export const SHOW_NOTE_MARKS = "Show marks in this note";

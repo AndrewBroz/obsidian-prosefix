@@ -2,8 +2,8 @@
 // from here, and clicking a change shows it in the note.
 import { type App, Modal } from "obsidian";
 import type { ChangeUndo } from "../runs/controller";
-import type { AppliedChange, Run } from "../runs/model";
-import { changeText, count, NOT_KEPT, NOT_UNDONE, noteLabel, scopeLabel } from "./labels";
+import { alikeIn, type AppliedChange, type Run } from "../runs/model";
+import { alikeButton, alikeSaid, changeText, count, NOT_KEPT, NOT_UNDONE, noteLabel, scopeLabel } from "./labels";
 
 /** prosefix marks changes that came from the user's answers with this `decided_by`. */
 const BY_USER = "user";
@@ -19,6 +19,8 @@ export class ReviewAllModal extends Modal {
 		/** Undoes the change, or redoes it when it is undone. */
 		private onFlipChange: (path: string, change: AppliedChange) => Promise<ChangeUndo>,
 		private onShowChange: (path: string, change: AppliedChange) => Promise<void>,
+		/** Undoes, or redoes, every change in the run alike to this one (alikeIn). */
+		private onFlipAlike: (change: AppliedChange) => Promise<ChangeUndo[]>,
 	) {
 		super(app);
 	}
@@ -96,6 +98,22 @@ export class ReviewAllModal extends Modal {
 							if (message) this.said.set(change, message);
 						}).finally(() => this.render());
 					});
+					const alike = alikeIn(this.run, change).length;
+					if (alike > 1) {
+						const all = edit.createEl("button", {
+							cls: "prosefix-quiet prosefix-change-undo", text: alikeButton(change, alike),
+							attr: { "aria-label": `${redo ? "Make" : "Undo"} every change like this one in the run` },
+						});
+						all.addEventListener("keydown", (event) => event.stopPropagation());
+						all.addEventListener("click", (event) => {
+							event.stopPropagation();
+							all.disabled = true;
+							this.said.delete(change);
+							void this.onFlipAlike(change).then((results) => {
+								this.said.set(change, alikeSaid(!redo, results));
+							}).finally(() => this.render());
+						});
+					}
 				}
 				const why = row.createDiv({ cls: "prosefix-faint" });
 				if (change.undone) why.createSpan({ cls: "prosefix-tag", text: "Undone" });

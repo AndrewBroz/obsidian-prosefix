@@ -6,7 +6,7 @@ import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type Forget, type ReviewItem, type SettingsReport } from "../prosefix/contract";
 import { answeredPlace, editorHolds, editorLineEnds, editorOffset, fileOffset, sha256 } from "../text";
 import { findFlag, moveFlag, placeFlag } from "./flags";
-import { openQuestions, type AppliedChange, type Flag, type NoteState, type Run, type Span } from "./model";
+import { alikeIn, openQuestions, type AppliedChange, type Flag, type NoteState, type Run, type Span } from "./model";
 import type { NoteIO } from "./notes-io";
 import { appliedOnly, carry, flipOne, holds, outputPlaces, setPlaces, shiftPast, shown, throughChanges } from "./places";
 import { newRunId, type RunStore } from "./store";
@@ -770,6 +770,19 @@ export class RunController {
 	/** Makes an undone change again, the same way, and tells prosefix to forget its keep. */
 	redoChange(runId: string, notePath: string, change: AppliedChange): Promise<ChangeUndo> {
 		return this.flip(runId, notePath, change, false);
+	}
+
+	/**
+	 * Undoes every change in the run alike to `change` (model.ts), or redoes them when it is undone. Each is flipped as
+	 * undoChange or redoChange flips it alone, so one whose text has moved is left. Returns what happened to each.
+	 */
+	async flipAlike(runId: string, change: AppliedChange): Promise<ChangeUndo[]> {
+		const { run } = this.find(runId);
+		if (!run) return [];
+		const undo = !(change.undone ?? false);
+		const results: ChangeUndo[] = [];
+		for (const { note, change: c } of alikeIn(run, change)) results.push(await this.flip(run.id, note.path, c, undo));
+		return results;
 	}
 
 	private async flip(runId: string, notePath: string, change: AppliedChange, undo: boolean): Promise<ChangeUndo> {

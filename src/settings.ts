@@ -2,7 +2,7 @@
 // Shared settings live in data.json. The prosefix location, extra PATH and extra environment are per device:
 // they live in the app's local storage, so they don't sync to other machines.
 import { TIERS, type English, type ModelUse, type RunOptions, type StyleGuide } from "./prosefix/args";
-import type { SettingsReport } from "./prosefix/contract";
+import type { FileSettings, SettingsReport } from "./prosefix/contract";
 
 export interface Settings {
 	english: English;
@@ -76,11 +76,20 @@ export const STYLE_LABELS: Record<StyleGuide, string> = {
  * "Automatic (Chicago or Oxford, by note)" when notes differ. Null when no note says, so the plain words stay.
  */
 export function automaticLabel(report: SettingsReport): string | null {
-	const guides = [...new Set(report.files.filter((f) => f.status === "ok").map((f) => f.settings.guide))];
-	if (guides.length === 0) return null;
-	const names = guides.map((g) => (STYLE_LABELS as Record<string, string>)[g] ?? g).sort();
-	const last = names.pop() ?? "";
-	return names.length === 0 ? `Automatic (${last})` : `Automatic (${names.join(", ")} or ${last}, by note)`;
+	return byNote("Automatic", report, (s) => (STYLE_LABELS as Record<string, string>)[s.guide] ?? s.guide);
+}
+
+/** The words for "Match the note" once prosefix has said which variety it finds: "Match the note (US)". */
+export function matchLabel(report: SettingsReport): string | null {
+	return byNote(ENGLISH_LABELS.detect, report, (s) => s.target.toUpperCase());
+}
+
+/** `words` with the names the readable notes give, as "words (A)" or "words (A or B, by note)". Null without any. */
+function byNote(words: string, report: SettingsReport, name: (settings: FileSettings) => string): string | null {
+	const names = [...new Set(report.files.filter((f) => f.status === "ok").map((f) => name(f.settings)))].sort();
+	const last = names.pop();
+	if (last === undefined) return null;
+	return names.length === 0 ? `${words} (${last})` : `${words} (${names.join(", ")} or ${last}, by note)`;
 }
 
 export const MODEL_LABELS: Record<ModelUse, string> = {
@@ -124,8 +133,10 @@ export function runOptions(settings: Settings): RunOptions {
 
 /** "Don't show this again" in the run dialog: its choices become the defaults, and runs stop asking. */
 export function rememberRunChoices(settings: Settings, options: RunOptions): void {
-	const { english, style, model } = options;
-	Object.assign(settings, { english, style, model, showRunDialog: false });
+	const { english, style, model, keyboardCharacters } = options;
+	const capitals = !options.skip.includes("capitals");
+	const skip = options.skip.filter((tier) => tier !== "capitals");
+	Object.assign(settings, { english, style, model, keyboardCharacters, capitals, skip, showRunDialog: false });
 }
 
 /** The keys of the settings controls: every setting, plus the three per-device ones. */

@@ -1,9 +1,15 @@
-// Asks for a run's options before prosefix starts. It opens with the defaults from settings; the advanced options
-// stay in settings. With "Don't show this again", the choices become the defaults (rememberRunChoices). "Automatic"
-// names the guide prosefix will use, asked when the dialog opens and each time the English variety changes.
+// Asks for a run's options before prosefix starts. It opens with the defaults from settings. More options, closed at
+// first, holds the per-run choices from the settings' advanced section, and a link to all the settings. With "Don't
+// show this again", the choices become the defaults (rememberRunChoices). "Match the note" names the variety prosefix
+// finds in the notes, and "Automatic" the guide it will use. prosefix is asked when the dialog opens and each time
+// the English variety changes.
 import { type App, Modal, Setting } from "obsidian";
 import type { English, ModelUse, RunOptions, StyleGuide } from "../prosefix/args";
-import { ENGLISH_LABELS, ENGLISH_NAME, MODEL_LABELS, runOptions, STYLE_LABELS, type Settings } from "../settings";
+import type { SettingsReport } from "../prosefix/contract";
+import {
+	automaticLabel, ENGLISH_LABELS, ENGLISH_NAME, matchLabel, MODEL_LABELS, runOptions, STYLE_LABELS, validateControl,
+	type Settings,
+} from "../settings";
 import { fileName } from "./labels";
 
 export class RunDialog extends Modal {
@@ -12,6 +18,8 @@ export class RunDialog extends Modal {
 	private ran = false;
 	/** The style guide list's "Automatic" entry, renamed once prosefix says which guide that is. */
 	private automatic: HTMLOptionElement | null = null;
+	/** The English variety list's "Match the note" entry, renamed once prosefix says which variety the notes are in. */
+	private match: HTMLOptionElement | null = null;
 	/** Counts the questions to prosefix, so an answer to an older one is dropped. */
 	private asked = 0;
 
@@ -21,8 +29,10 @@ export class RunDialog extends Modal {
 		defaults: Settings,
 		private onRun: (options: RunOptions, dontAskAgain: boolean) => void,
 		private onCancel: () => void = () => {},
-		/** The words for "Automatic" with these options, from prosefix. Null keeps the plain words. */
-		private automaticLabel: (options: RunOptions) => Promise<string | null> = () => Promise.resolve(null),
+		/** The settings prosefix would use on the notes with these options. Null keeps the plain words. */
+		private describe: (options: RunOptions) => Promise<SettingsReport | null> = () => Promise.resolve(null),
+		/** Opens the plugin's settings, for the options the dialog doesn't show. */
+		private openSettings: () => void = () => {},
 	) {
 		super(app);
 		this.options = runOptions(defaults);
@@ -33,13 +43,15 @@ export class RunDialog extends Modal {
 		const name = !isFolder ? fileName(path) : path === "/" ? `${this.app.vault.getName()}/` : `${path}/`;
 		this.setTitle(`Fix ${name}`);
 		const el = this.contentEl;
-		new Setting(el).setName(ENGLISH_NAME).addDropdown((d) => d
-			.addOptions(ENGLISH_LABELS)
-			.setValue(this.options.english)
-			.onChange((v) => {
-				this.options.english = v as English;
-				void this.nameAutomatic();
-			}));
+		new Setting(el).setName(ENGLISH_NAME).addDropdown((d) => {
+			d.addOptions(ENGLISH_LABELS)
+				.setValue(this.options.english)
+				.onChange((v) => {
+					this.options.english = v as English;
+					void this.nameAutomatic();
+				});
+			this.match = d.selectEl.querySelector<HTMLOptionElement>('option[value="detect"]');
+		});
 		new Setting(el).setName("Style guide").addDropdown((d) => {
 			d.addOptions(STYLE_LABELS)
 				.setValue(this.options.style)
@@ -50,6 +62,7 @@ export class RunDialog extends Modal {
 			.addOptions(MODEL_LABELS)
 			.setValue(this.options.model)
 			.onChange((v) => (this.options.model = v as ModelUse)));
+		this.moreOptions(el);
 		new Setting(el)
 			.setName("Don't show this again")
 			.setDesc("These choices become the defaults in settings, and later runs use them without asking. Turn on \"Ask before each run\" there to see this again.")
@@ -66,12 +79,59 @@ export class RunDialog extends Modal {
 		void this.nameAutomatic();
 	}
 
-	/** Asks prosefix which guide "Automatic" means for the notes now, and names it. Until then it keeps its words. */
+	/** The settings' advanced choices that apply to one run, in a section closed at first. */
+	private moreOptions(el: HTMLElement): void {
+		const details = el.createEl("details", { cls: "prosefix-more-options" });
+		details.createEl("summary", { text: "More options" });
+		const options = this.options;
+		new Setting(details)
+			.setName("Fix capital letters")
+			.setDesc("Capitalize the first word of a sentence, and names such as Paris or June.")
+			.addToggle((t) => t.setValue(!options.skip.includes("capitals")).onChange((on) => {
+				options.skip = on ? options.skip.filter((tier) => tier !== "capitals") : [...options.skip, "capitals"];
+			}));
+		new Setting(details)
+			.setName("Keyboard characters")
+			.setDesc("Write quotes, apostrophes and dashes as typed: \" and ', -- and ---.")
+			.addToggle((t) => t.setValue(options.keyboardCharacters).onChange((on) => (options.keyboardCharacters = on)));
+		const skip = new Setting(details)
+			.setName("Skip checks")
+			.setDesc("Names of checks to leave out, separated by commas.");
+		const desc = skip.descEl.getText();
+		skip.addText((t) => t
+			.setPlaceholder("typos, commas")
+			.setValue(options.skip.filter((tier) => tier !== "capitals").join(", "))
+			.onChange((text) => {
+				const problem = validateControl("skip", text);
+				skip.descEl.setText(problem ?? desc);
+				skip.descEl.toggleClass("mod-warning", problem !== undefined);
+				if (problem) return;
+				const capitals = options.skip.includes("capitals") ? ["capitals"] : [];
+				const named = text.split(",").map((x) => x.trim()).filter(Boolean);
+				options.skip = [...new Set([...named, ...capitals])];
+			}));
+		new Setting(details)
+			.setName("All settings")
+			.setDesc("Files at once, the model's timeout, where prosefix is, and the defaults.")
+			.addButton((b) => b.setButtonText("Open settings").onClick(() => {
+				this.close();
+				this.openSettings();
+			}));
+	}
+
+	/**
+	 * Asks prosefix which variety "Match the note" finds and which guide "Automatic" means for the notes now, and names
+	 * them. Until then they keep their words. With a variety chosen, the notes' own is asked separately.
+	 */
 	private async nameAutomatic(): Promise<void> {
 		const asked = ++this.asked;
-		const label = await this.automaticLabel({ ...this.options }).catch(() => null);
-		if (asked !== this.asked || !this.automatic) return;
-		this.automatic.text = label ?? STYLE_LABELS[""];
+		const options = { ...this.options };
+		const report = await this.describe(options).catch(() => null);
+		if (asked !== this.asked) return;
+		if (this.automatic) this.automatic.text = (report && automaticLabel(report)) ?? STYLE_LABELS[""];
+		const found = options.english === "detect" ? report : await this.describe({ ...options, english: "detect" }).catch(() => null);
+		if (asked !== this.asked || !this.match) return;
+		this.match.text = (found && matchLabel(found)) ?? ENGLISH_LABELS.detect;
 	}
 
 	/** Brings the dialog forward for a second run request: focus goes to its first control. */

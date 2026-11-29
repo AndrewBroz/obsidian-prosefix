@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-	automaticLabel, DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
+	automaticLabel, DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, matchLabel, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
 	validateControl, writeControl,
 	type LocalSettings, type LocalStorage, type Settings,
 } from "../../src/settings";
@@ -40,6 +40,20 @@ describe("automaticLabel", () => {
 	it("leaves out notes prosefix skips or can't read, and says nothing without any", () => {
 		expect(automaticLabel(report(file("chicago"), file("oxford", "skipped"), file("ap", "error")))).toBe("Automatic (Chicago)");
 		expect(automaticLabel(report())).toBeNull();
+	});
+});
+
+describe("matchLabel", () => {
+	const file = (target: string) => ({
+		path: "/v/a.md", status: "ok" as const, reason: null,
+		settings: { target, style: null, only: [], skip: [], target_source: "detected", guide: "chicago", style_source: "default" },
+	});
+	const report = (...files: ReturnType<typeof file>[]) => ({ schema: 1, prosefix: "0.7.0", files });
+
+	it("names the variety prosefix finds in the notes", () => {
+		expect(matchLabel(report(file("us")))).toBe("Match the note (US)");
+		expect(matchLabel(report(file("uk"), file("us")))).toBe("Match the note (UK or US, by note)");
+		expect(matchLabel(report())).toBeNull();
 	});
 });
 
@@ -174,6 +188,14 @@ describe("rememberRunChoices", () => {
 		expect(settings).toEqual({
 			...DEFAULT_SETTINGS, skip: ["typos"], jobs: 4, english: "uk", style: "oxford", model: "none", showRunDialog: false,
 		});
+		expect(runOptions(settings)).toEqual(options);
+	});
+
+	it("keeps More options' choices too", () => {
+		const settings: Settings = { ...DEFAULT_SETTINGS, skip: [] };
+		const options = { ...runOptions(settings), skip: ["typos", "capitals"], keyboardCharacters: true };
+		rememberRunChoices(settings, options);
+		expect(settings).toMatchObject({ skip: ["typos"], capitals: false, keyboardCharacters: true });
 		expect(runOptions(settings)).toEqual(options);
 	});
 });

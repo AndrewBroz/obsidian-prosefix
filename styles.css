@@ -758,3 +758,18 @@ button.prosefix-lazy {
 		transition: none;
 	}
 }
+
+/* The run dialog's More options: closed at first, its rows indented under the summary. */
+.prosefix-more-options {
+	margin: var(--size-4-2) 0;
+}
+
+.prosefix-more-options > summary {
+	cursor: var(--cursor);
+	color: var(--text-muted);
+	padding: var(--size-4-1) 0;
+}
+
+.prosefix-more-options > .setting-item {
+	padding-left: var(--size-4-4);
+}

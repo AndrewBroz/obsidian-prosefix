@@ -9,7 +9,7 @@ import {
 	ViewPlugin, WidgetType,
 } from "@codemirror/view";
 import type { AppliedChange, Flag } from "../runs/model";
-import { changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
+import { alikeButton, changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
 
 /** A change to mark, from `from` to `to` in the editor. A deletion has `from` equal to `to`. */
 export interface ChangeMark {
@@ -40,6 +40,10 @@ export type Mark = ChangeMark | FlagMark;
 export interface MarkActions {
 	undo(mark: ChangeMark): void;
 	redo(mark: ChangeMark): void;
+	/** How many changes in the run are alike to the mark's (alikeIn), the mark's own among them. */
+	alike(mark: ChangeMark): number;
+	/** Undoes, or redoes, every change alike to the mark's. */
+	flipAlike(mark: ChangeMark): void;
 	dismiss(mark: FlagMark): void;
 	hide(mark: Mark): void;
 	hideAll(mark: Mark): void;
@@ -159,6 +163,8 @@ function tooltipDom(mark: Mark, actions: MarkActions): HTMLElement {
 	const row = buttons();
 	if (mark.change.undone) button(row, "Redo", () => actions.redo(mark));
 	else button(row, "Undo", () => actions.undo(mark));
+	const alike = actions.alike(mark);
+	if (alike > 1) button(row, alikeButton(mark.change, alike), () => actions.flipAlike(mark));
 	button(row, "Hide", () => actions.hide(mark));
 	button(row, HIDE_NOTE_MARKS, () => actions.hideAll(mark));
 	return dom;
