@@ -12,7 +12,8 @@ import { RunController } from "./runs/controller";
 import { lazyTarget, openQuestions, type Run } from "./runs/model";
 import { RunStore } from "./runs/store";
 import {
-	DEFAULT_SETTINGS, loadLocal, mergeSettings, rememberRunChoices, runOptions, saveLocal, type LocalSettings, type Settings,
+	automaticLabel, DEFAULT_SETTINGS, loadLocal, mergeSettings, rememberRunChoices, runOptions, saveLocal, type LocalSettings,
+	type Settings,
 } from "./settings";
 import { ProsefixSettingTab } from "./settings-tab";
 import { versionProblem } from "./setup-steps";
@@ -204,6 +205,9 @@ export default class ProsefixPlugin extends Plugin {
 	/** The run's options: from the run dialog, or the defaults when it is turned off. Null when cancelled. */
 	private askOptions(target: { path: string; isFolder: boolean }): Promise<RunOptions | null> {
 		if (!this.settings.showRunDialog) return Promise.resolve(runOptions(this.settings));
+		// "Automatic" in the dialog names the guide prosefix picks for these notes.
+		const automatic = async (options: RunOptions): Promise<string | null> =>
+			automaticLabel(await this.controller.settingsFor(target.path, options));
 		return new Promise((resolve) => {
 			const done = (options: RunOptions | null): void => {
 				this.runDialog = null;
@@ -215,7 +219,7 @@ export default class ProsefixPlugin extends Plugin {
 					void this.saveSettings();
 				}
 				done(options);
-			}, () => done(null));
+			}, () => done(null), automatic);
 			this.openModal(this.runDialog);
 		});
 	}

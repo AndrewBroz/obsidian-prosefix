@@ -6,8 +6,10 @@
 // questions get no suggestion, and the run reports it), _REFUSE_KEEPS (set to refuse keeps and forgets, as prosefix
 // does when it can't check a keep's text), _IGNORE_KEYS (comma-separated question keys whose answers are dropped)
 // and _DECIDED_BY (the decided_by of the decisions' change; "user" by default).
-// It writes prosefix 0.4.0's shapes: questions' messages built from the words, reasons saying why no model answered,
-// the summary's endpoint.error, and --decide's keys.
+// It writes prosefix 0.5.0's shapes: questions' messages built from the words, reasons saying why no model answered,
+// the summary's endpoint.error, --decide's keys, and settings with guide and style_source. --settings resolves each
+// note's target from --target, else front matter "lang: en-GB" or "lang: en-US", else "us"; and its style from
+// --style, else a "style:" line in the front matter.
 // In the state dir, started.log gets each call's argv when it starts, and calls.log its argv and stdin when it exits.
 import { createHash } from "node:crypto";
 import {
@@ -18,7 +20,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.4.0";
+const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.5.0";
 const MODEL_ERROR = process.env.FAKE_PROSEFIX_MODEL_ERROR || "";
 // Answers to these question keys are dropped: their questions stay open, as prosefix does with an answer it can't place.
 const IGNORE_KEYS = new Set((process.env.FAKE_PROSEFIX_IGNORE_KEYS || "").split(",").filter(Boolean));
@@ -32,8 +34,15 @@ const REFUSE_KEEPS = Boolean(process.env.FAKE_PROSEFIX_REFUSE_KEEPS);
 const WAIT_FOR = process.env.FAKE_PROSEFIX_WAIT_FOR || "";
 const CACHE = join(STATE, "cache.json");
 const ENDPOINT = { url: "http://localhost:11434/v1", model: "small-1", source: "fake" };
-const SETTINGS = { target: "uk", style: "oxford", only: [], skip: [], target_source: "detected", detected: { uk: 2, us: 0 } };
-const FLAGS_WITH_VALUE = new Set(["--llm", "--url", "--model", "--stdin-filename"]);
+const SETTINGS = {
+	target: "uk", style: "oxford", only: [], skip: [], target_source: "detected", guide: "oxford", style_source: "flag",
+	detected: { uk: 2, us: 0 },
+};
+// The guide for each target when nothing sets one, as stylefix's DEFAULT_FOR.
+const DEFAULT_FOR = { us: "chicago", uk: "oxford" };
+const FLAGS_WITH_VALUE = new Set([
+	"--llm", "--url", "--model", "--stdin-filename", "--target", "--style", "--skip", "--only", "--jobs", "--timeout",
+]);
 
 mkdirSync(STATE, { recursive: true });
 const argv = process.argv.slice(2);
@@ -415,8 +424,39 @@ function setup(flags) {
 	out({ ok: true, written: file, url: result.url, model: result.model, error: null });
 }
 
+// --settings --json: each note's settings, as a run would use them, without running.
+function settings({ flags, paths }) {
+	const files = [];
+	for (const p of paths) {
+		if (!existsSync(p)) {
+			files.push({ path: p, status: "error", reason: "no such file", settings: noteSettings("", flags) });
+			continue;
+		}
+		for (const f of statSync(p).isDirectory() ? walk(p) : [p]) {
+			files.push({ path: f, status: "ok", reason: null, settings: noteSettings(readFileSync(f, "utf8"), flags) });
+		}
+	}
+	out({ schema: 1, prosefix: VERSION, files });
+}
+
+function noteSettings(text, flags) {
+	const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
+	const lang = /^lang:\s*(\S+)/im.exec(front)?.[1]?.toLowerCase();
+	const fromNote = lang === "en-gb" ? "uk" : lang === "en-us" ? "us" : null;
+	const target = flags["--target"] ?? fromNote ?? "us";
+	const noteStyle = /^\s*style:\s*(\S+)/m.exec(front)?.[1] ?? null;
+	const style = flags["--style"] ?? noteStyle;
+	return {
+		target, style, only: ["style", "proof"], skip: flags["--skip"] ? flags["--skip"].split(",") : [],
+		target_source: flags["--target"] ? "flag" : fromNote ? "lang" : "default",
+		guide: style ?? DEFAULT_FOR[target],
+		style_source: flags["--style"] ? "flag" : noteStyle ? "front matter" : "default",
+	};
+}
+
 const args = parseArgs();
 if (args.flags["--version"]) console.log(`prosefix ${VERSION}`);
+else if (args.flags["--settings"]) settings(args);
 else if (args.flags["--decide"]) decide();
 else if (args.flags["--doctor"]) doctor();
 else if (args.flags["--check-endpoint"]) {

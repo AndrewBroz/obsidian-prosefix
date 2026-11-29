@@ -26,7 +26,7 @@ The plugin works on macOS only for now. On other systems it loads, says so, and 
 
 If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
 
-The plugin needs prosefix 0.4.0 or newer. If yours is older, the panel shows the command that updates it.
+The plugin needs prosefix 0.5.0 or newer. If yours is older, the panel shows the command that updates it.
 
 ## Use
 
@@ -37,7 +37,8 @@ Run prosefix in any of these ways:
 - **Fix with prosefix** in the menu of a note or folder in the file list;
 - the buttons at the top of the panel.
 
-Before each run, a dialog asks which English variety to use, the style guide, and whether to use the language model. Turn on
+Before each run, a dialog asks which English variety to use, the style guide, and whether to use the language model.
+Its **Automatic** style guide names the guide prosefix will use for those notes, such as "Automatic (Oxford)". Turn on
 "Don't show this again" to skip it: your choices become the defaults in Settings, where you can change them.
 
 After a run, the panel shows how many changes were applied and lists the open questions by note. Each card shows

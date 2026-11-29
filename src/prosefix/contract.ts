@@ -40,11 +40,23 @@ export interface ReviewItem {
 
 export interface FileSettings {
 	target: string;
-	style: string;
+	/** The style guide as set, null when automatic. */
+	style: string | null;
 	only: string[];
 	skip: string[];
 	target_source: string;
-	detected: Record<string, number>;
+	/** The style guide the passes use: `style` when set, else the target's default (prosefix 0.5.0). */
+	guide: string;
+	/** Where `style` came from: "flag", "front matter", "project" or "default" (prosefix 0.5.0). */
+	style_source: string;
+	detected?: Record<string, number>;
+}
+
+/** What `prosefix --settings --json` prints: each note's settings, as a run would use them. */
+export interface SettingsReport {
+	schema: number;
+	prosefix: string;
+	files: Array<{ path: string; status: "ok" | "skipped" | "error"; reason: string | null; settings: FileSettings }>;
 }
 
 /** One file's result. For `error` only `path`, `status`, `reason` and `settings` are present. */

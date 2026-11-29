@@ -9,6 +9,7 @@ import type {
 	DoctorReport,
 	EndpointCheck,
 	FileLine,
+	SettingsReport,
 	SetupResult,
 	SummaryLine,
 } from "../../src/prosefix/contract";
@@ -58,8 +59,19 @@ function fileLines(stdout: string): FileLine[] {
 describe("fake prosefix", () => {
 	it("is executable", () => {
 		expect(statSync(FAKE).mode & 0o111).not.toBe(0);
-		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.4.0");
+		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.5.0");
 		expect(run(["--version"], { env: { FAKE_PROSEFIX_VERSION: "0.4.1" } }).stdout.trim()).toBe("prosefix 0.4.1");
+	});
+
+	it("reports each note's settings, with the guide for its target", () => {
+		const dir = vault();
+		writeFileSync(join(dir, "uk.md"), "---\nlang: en-GB\n---\nText.\n");
+		const report = JSON.parse(run(["--settings", "--json", dir]).stdout) as SettingsReport;
+		const guides: Record<string, string> = Object.fromEntries(report.files.map((f) => [f.path.split("/").pop() ?? "", f.settings.guide]));
+		expect(guides["uk.md"]).toBe("oxford");
+		expect(Object.values(guides).filter((g) => g === "chicago").length).toBeGreaterThan(0);
+		const forced = JSON.parse(run(["--settings", "--json", "--target", "uk", "--style", "ap", dir]).stdout) as SettingsReport;
+		expect(new Set(forced.files.map((f) => `${f.settings.guide} ${f.settings.style_source}`))).toEqual(new Set(["ap flag"]));
 	});
 
 	it("streams one line per file and a summary", () => {
@@ -79,7 +91,7 @@ describe("fake prosefix", () => {
 		const summary = out[out.length - 1] as SummaryLine;
 		expect(summary.type).toBe("summary");
 		expect(summary.schema).toBe(1);
-		expect(summary.prosefix).toBe("0.4.0");
+		expect(summary.prosefix).toBe("0.5.0");
 		expect(summary.endpoint).toEqual({ url: "http://localhost:11434/v1", model: "small-1", source: "fake", error: null });
 		expect(summary.skipped[0]).toEqual({ what: "languagetool", why: "not installed", fix: "brew install languagetool" });
 	});

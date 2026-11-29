@@ -2,6 +2,7 @@
 // Shared settings live in data.json. The prosefix location, extra PATH and extra environment are per device:
 // they live in the app's local storage, so they don't sync to other machines.
 import { TIERS, type English, type ModelUse, type RunOptions, type StyleGuide } from "./prosefix/args";
+import type { SettingsReport } from "./prosefix/contract";
 
 export interface Settings {
 	english: English;
@@ -68,6 +69,18 @@ export const STYLE_LABELS: Record<StyleGuide, string> = {
 	"": "Automatic (matches the English variety chosen above)",
 	chicago: "Chicago", gpo: "GPO", ap: "AP", apa: "APA", oxford: "Oxford", guardian: "Guardian", none: "None",
 };
+/**
+ * The words for "Automatic" once prosefix has said which guide it picks for the notes: "Automatic (Oxford)", or
+ * "Automatic (Chicago or Oxford, by note)" when notes differ. Null when no note says, so the plain words stay.
+ */
+export function automaticLabel(report: SettingsReport): string | null {
+	const guides = [...new Set(report.files.filter((f) => f.status === "ok").map((f) => f.settings.guide))];
+	if (guides.length === 0) return null;
+	const names = guides.map((g) => (STYLE_LABELS as Record<string, string>)[g] ?? g).sort();
+	const last = names.pop() ?? "";
+	return names.length === 0 ? `Automatic (${last})` : `Automatic (${names.join(", ")} or ${last}, by note)`;
+}
+
 export const MODEL_LABELS: Record<ModelUse, string> = {
 	auto: "Use it", cached: "Only answers it gave before", none: "Don't use it",
 };

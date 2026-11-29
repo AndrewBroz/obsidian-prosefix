@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "prosefix": "0.4.0",
+  "prosefix": "0.5.0",
   "python": "3.12.7",
   "tools": [
     {"name": "vale", "found": true, "version": "3.9.1", "path": "/opt/homebrew/bin/vale", "adds": "variety, guide, ambiguous, numbers", "fix": "brew install vale"},

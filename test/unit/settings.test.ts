@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-	DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
+	automaticLabel, DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
 	validateControl, writeControl,
 	type LocalSettings, type LocalStorage, type Settings,
 } from "../../src/settings";
@@ -18,6 +18,30 @@ function fakeStorage(initial: Record<string, unknown> = {}): LocalStorage & { da
 }
 
 const local: LocalSettings = { prosefixPath: "", extraPath: "", extraEnv: "" };
+
+describe("automaticLabel", () => {
+	const file = (guide: string, status: "ok" | "skipped" | "error" = "ok") => ({
+		path: "/v/a.md", status, reason: null,
+		settings: {
+			target: "us", style: null, only: [], skip: [], target_source: "default", guide, style_source: "default",
+		},
+	});
+	const report = (...files: ReturnType<typeof file>[]) => ({ schema: 1, prosefix: "0.5.0", files });
+
+	it("names the one guide the notes use", () => {
+		expect(automaticLabel(report(file("oxford"), file("oxford")))).toBe("Automatic (Oxford)");
+	});
+
+	it("names each guide when the notes differ", () => {
+		expect(automaticLabel(report(file("oxford"), file("chicago")))).toBe("Automatic (Chicago or Oxford, by note)");
+		expect(automaticLabel(report(file("ap"), file("oxford"), file("chicago")))).toBe("Automatic (AP, Chicago or Oxford, by note)");
+	});
+
+	it("leaves out notes prosefix skips or can't read, and says nothing without any", () => {
+		expect(automaticLabel(report(file("chicago"), file("oxford", "skipped"), file("ap", "error")))).toBe("Automatic (Chicago)");
+		expect(automaticLabel(report())).toBeNull();
+	});
+});
 
 describe("loadLocal", () => {
 	it("fills defaults when nothing is stored", () => {
