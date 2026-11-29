@@ -111,9 +111,9 @@ export const CONVENTION_LABELS: Record<string, { name: string; desc: string; opt
 		name: "Numbers", desc: "Whether small numbers are spelled out.",
 		options: { "": "The style guide's rule", words: "Spell out small numbers", numerals: "Leave numerals" },
 	},
-	uk_endings: {
-		name: "UK -ise or -ize", desc: "Endings in UK English. Oxford spelling uses -ize.",
-		options: { "": "-ise, as in realise", ize: "-ize, as in realize" },
+	uk_spelling: {
+		name: "UK spelling", desc: "Oxford spelling uses -ize where the ending is a Greek suffix, but keeps analyse and advertise.",
+		options: { "": "-ise: realise, analyse", oxford: "Oxford: realize, analyse" },
 	},
 	voice: {
 		name: "Matters of taste", desc: "Commas and other choices a writer may make either way.",

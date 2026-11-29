@@ -9,9 +9,9 @@ describe("runArgs", () => {
 	});
 
 	it("maps every option to its flag", () => {
-		const opts: RunOptions = { english: "uk", style: "oxford", model: "none", skip: ["commas", "typos"], keyboardCharacters: true, conventions: { serial_comma: "never", uk_endings: "ize" }, jobs: 2, timeout: 30 };
+		const opts: RunOptions = { english: "uk", style: "oxford", model: "none", skip: ["commas", "typos"], keyboardCharacters: true, conventions: { serial_comma: "never", uk_spelling: "oxford" }, jobs: 2, timeout: 30 };
 		expect(runArgs(opts, { paths: ["/v/a.md"] })).toEqual([
-			"--json-lines", "--target", "uk", "--style", "oxford", "--skip", "commas,typos", "--characters", "keyboard", "--serial-comma", "never", "--uk-endings", "ize",
+			"--json-lines", "--target", "uk", "--style", "oxford", "--skip", "commas,typos", "--characters", "keyboard", "--serial-comma", "never", "--uk-spelling", "oxford",
 			"--llm", "none", "--jobs", "2", "--timeout", "30", "/v/a.md",
 		]);
 	});
