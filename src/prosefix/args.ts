@@ -20,7 +20,7 @@ export interface RunOptions {
 	keyboardCharacters: boolean;
 	/**
 	 * prosefix's named conventions and voice, each overriding the style guide's rule for one matter, by prosefix's
-	 * names: serial_comma, quote_punctuation, numbers, uk_endings and voice (prosefix 0.7.0). A missing one passes no
+	 * names: serial_comma, quote_punctuation, numbers, uk_spelling and voice (prosefix 0.7.0). A missing one passes no
 	 * flag, so a note or settings file decides.
 	 */
 	conventions: Record<string, string>;

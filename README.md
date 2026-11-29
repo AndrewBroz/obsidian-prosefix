@@ -117,7 +117,7 @@ itself, or the words right around it, the plugin leaves it and says so. The plug
   whether to mark changes in notes. Keyboard characters writes quotes, apostrophes and dashes as typed (`"`, `'`,
   `--` for an en dash and `---` for an em dash), for a theme or publishing tool that converts them.
 - **Style guide overrides:** the guide's rules you can change: the serial comma, commas and full stops at closing
-  quotes, numbers, -ise or -ize in UK English, and whether to apply matters of taste or ask about each. Each starts
+  quotes, numbers, Oxford spelling in UK English (realize, but analyse), and whether to apply matters of taste or ask about each. Each starts
   at the style guide's rule. A note's front matter or a prosefix settings file can set them too.
 - **Language model:** the model prosefix uses now, and **Change model** to choose another one.
 - **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.
