@@ -6,6 +6,7 @@
 // questions get no suggestion, and the run reports it), _REFUSE_KEEPS (set to refuse keeps and forgets, as prosefix
 // does when it can't check a keep's text), _IGNORE_KEYS (comma-separated question keys whose answers are dropped)
 // and _DECIDED_BY (the decided_by of the decisions' change; "user" by default).
+// Like prosefix, it leaves out spelling items about a word in the accept file that the nearest prosefix.toml names.
 // It writes prosefix 0.7.0's shapes: questions' messages built from the words, reasons saying why no model answered,
 // the summary's endpoint.error, --decide's keys, and settings with guide and style_source. --settings resolves each
 // note's target from --target, else front matter "lang: en-GB" or "lang: en-US", else "us"; and its style from
@@ -210,7 +211,9 @@ function fileLine(path, text, llm) {
 	if (note.error) return { ...head, status: "error", reason: note.error, settings: SETTINGS };
 	if (note.skipped) return { ...head, status: "skipped", reason: note.skipped, settings: SETTINGS };
 	const settled = settle(note, path, llm);
-	const { review } = settled;
+	const accepted = acceptedWords(path);
+	const review = settled.review.filter((item) =>
+		!(SPELLING.test(item.check) && accepted.includes(settled.base.slice(item.start, item.end))));
 	const base = applyKeeps(settled.base, path);
 	let changes = [];
 	if (text === base) changes = [];
@@ -220,6 +223,23 @@ function fileLine(path, text, llm) {
 		...head, status: text === base ? "unchanged" : "changed", reason: "", input_sha256: sha(text),
 		settings: SETTINGS, changes, review, output: base,
 	};
+}
+
+// The checks of spelling items, which an accepted word silences.
+const SPELLING = /^(?:spelling|typos|MORFOLOGIK_RULE_\w+|Spelling\.\w+)$/;
+
+// The entries of the accept file that the nearest prosefix.toml names, looking up from the note to the vault root.
+function acceptedWords(path) {
+	for (let dir = dirname(path); ; dir = dirname(dir)) {
+		const settings = join(dir, "prosefix.toml");
+		if (existsSync(settings)) {
+			const name = /^accept_file\s*=\s*"([^"]*)"/m.exec(readFileSync(settings, "utf8"))?.[1];
+			const file = name === undefined ? "" : join(dir, name);
+			if (!file || !existsSync(file)) return [];
+			return readFileSync(file, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+		}
+		if (existsSync(join(dir, ".obsidian")) || dirname(dir) === dir) return [];
+	}
 }
 
 function sha(text) {

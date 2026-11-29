@@ -16,8 +16,9 @@ export class MemoryAdapter {
 		return v === undefined ? Promise.reject(new Error(`ENOENT ${p}`)) : Promise.resolve(v);
 	}
 	write(p: string, data: string): Promise<void> {
-		const parent = p.slice(0, p.lastIndexOf("/"));
-		if (!this.dirs.has(parent)) return Promise.reject(new Error(`no folder ${parent}`));
+		const slash = p.lastIndexOf("/");
+		const parent = p.slice(0, slash);
+		if (slash >= 0 && !this.dirs.has(parent)) return Promise.reject(new Error(`no folder ${parent}`));
 		this.files.set(p, data);
 		return Promise.resolve();
 	}

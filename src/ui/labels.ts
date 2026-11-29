@@ -94,6 +94,8 @@ export const SHOW_NOTE_MARKS = "Show marks in this note";
 export const FLAGS_TITLE = "Flagged, not changed";
 export const FLAG_TAG = "Flagged";
 export const FLAGS_HINT = "prosefix noticed these but changed nothing. There is no fix to accept: edit the note yourself if you agree, or dismiss them.";
+/** Adds a spelling item's word to the vault's accept file: on a flag's popover, a flag's row and a question's card. */
+export const ADD_WORD = "Add to dictionary";
 export const FLAG_HINT = "prosefix changed nothing here. Edit the note yourself if you agree, or dismiss this.";
 
 /** The line under a finished run with no open questions. Open flags still need a look, so it says so. */

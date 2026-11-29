@@ -1085,3 +1085,37 @@ describe("decisions prosefix remembers", () => {
 		expect(io.notes.get(LATE)).toBe(fixture("late").original);
 	});
 });
+
+describe("words added to the dictionary", () => {
+	const WORDS = "Drafts/words.md";
+
+	it("dismisses the word's flags and keeps its questions, and leaves other words alone", async () => {
+		const { io, ctl, state } = setup();
+		io.set(WORDS, fixture("words").original ?? "");
+		const run = await ctl.start({ path: WORDS, isFolder: false }, opts);
+		expect(note(run, WORDS).notes).toHaveLength(2);
+		expect(note(run, WORDS).questions).toHaveLength(1);
+
+		await ctl.settleWord("Zettelkasten");
+		expect(note(run, WORDS).dismissed).toEqual([0, 1]);
+		expect(note(run, WORDS).questions).toHaveLength(1);
+
+		await ctl.settleWord("Obsidan");
+		expect(note(run, WORDS).questions).toHaveLength(0);
+		await ctl.flush();
+		expect(decided(state)).toMatchObject([{ path: expect.stringContaining("words.md") as string, choice: "KEEP" }]);
+		expect(io.notes.get(WORDS)).toBe(fixture("words").output);
+	});
+
+	it("undoes the spelling changes made from the word", async () => {
+		const { io, ctl } = setup();
+		io.set(WORDS, fixture("words").original ?? "");
+		const run = await ctl.start({ path: WORDS, isFolder: false }, opts);
+		expect(io.notes.get(WORDS)).toContain("Nevin");
+
+		expect(await ctl.settleWord("Neovim")).toEqual(["undone"]);
+		expect(note(run, WORDS).changes[0]?.undone).toBe(true);
+		expect(io.notes.get(WORDS)).toBe(fixture("words").original);
+		expect(await ctl.settleWord("Neovim")).toEqual([]);
+	});
+});

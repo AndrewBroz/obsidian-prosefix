@@ -59,12 +59,33 @@ prosefix remembers your answers. A later run doesn't ask the same question again
 sentences in a row that start with the same word. There is nothing to answer: edit the note yourself if you
 agree, or click × to dismiss the flag. Click a flag to open the note with its words highlighted.
 
+### Accepted words
+
+A word prosefix changed, flagged or asked about can be right as written: a name, a term of art, a word from
+another language. **Add to dictionary** adds it to the vault's accepted words, and prosefix never changes or flags
+it again. It is on the popover of a spelling change or flag in the note (tables included), on a spelling question's
+card, and as the book icon on a spelling flag in the panel.
+
+On a change, it adds the word the change replaced and undoes the change. Every other spelling change from that word
+in a note's latest run is undone too, every open flag about it is dismissed, and every open question about it is
+answered Keep.
+
+The words are kept in prosefix's own accept file, so the prosefix command and CI read the same list. The first word
+you add creates `.prosefix/accept.txt` in the vault, and `prosefix.toml` with `accept_file = ".prosefix/accept.txt"`
+if the vault has no prosefix settings file. A settings file that exists is never replaced. One without
+`accept_file` gets that line added. One that already names a file keeps it, and words go there. Edit the list under
+**Accepted words** in Settings.
+
+A settings file above the vault, such as one at the root of a repository that holds the vault, still applies. But
+when the vault's own settings file sets `accept_file`, it replaces that file's `accept_file` for the vault's notes,
+since prosefix takes each key from the nearest file.
+
 ### Changes in the note
 
 In live preview and source mode, the changes from a note's latest run are marked in the note. A thin bar marks
 where text was deleted. Point at a mark to see what the text was and why it changed. Click the mark to keep
 this open; a click elsewhere or Escape closes it. From there you can undo the change, hide its mark, or hide
-every mark in the note. An undone change keeps a faint mark, with Redo. A mark goes away when you edit its words.
+every mark in the note. A spelling change or flag also has **Add to dictionary** (see [Accepted words](#accepted-words)). An undone change keeps a faint mark, with Redo. A mark goes away when you edit its words.
 
 Marks show in tables too. Clicking a marked word in a table opens its popover instead of the cell's editor; click
 elsewhere in the cell to edit it. Obsidian lines up a table's columns when you edit a cell, and the marks stay.
@@ -122,6 +143,8 @@ itself, or the words right around it, the plugin leaves it and says so. The plug
 - **Language model:** the model prosefix uses now, and **Change model** to choose another one.
 - **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.
 - **Checks to include:** one switch for each of prosefix's checks, all on at first. Turn one off to leave it out.
+- **Accepted words:** the vault's accept file, one word per line, which prosefix never changes or flags. Lines
+  starting with `#` are comments. See [Accepted words](#accepted-words).
 - **Advanced:** how many notes to work on at once, how long to wait for the language model, where
   prosefix is, extra folders to search for it, and extra environment variables for prosefix. The last three stay
   on this device and don't sync.
@@ -137,7 +160,9 @@ itself, or the words right around it, the plugin leaves it and says so. The plug
   local storage on this device, and passes them to prosefix.
 - **Files in the vault.** Before the plugin changes a note, it keeps a copy for undo. It also keeps a copy of the
   note as it wrote it, to find each change later. The copies are under the plugin's folder in your vault's config
-  folder, in `plugins/prosefix/runs`.
+  folder, in `plugins/prosefix/runs`. Adding a word to the dictionary writes the vault's accept file
+  (`.prosefix/accept.txt` unless your settings name another), and creates `prosefix.toml` or adds `accept_file` to
+  your settings file, as described under [Accepted words](#accepted-words).
 - **Network.**
   - prosefix sends the text of the notes you fix to the language model you choose: OpenAI, Anthropic,
     OpenRouter, or Ollama on this Mac. Under Other, it can be any server whose address you enter.

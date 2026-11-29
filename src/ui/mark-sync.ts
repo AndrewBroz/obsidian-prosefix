@@ -23,7 +23,10 @@ export class MarkSync implements MarkActions {
 	private latest = new WeakMap<object, number>();
 	private counter = 0;
 
-	constructor(private plugin: Plugin, private controller: RunController, private enabled: () => boolean) {}
+	constructor(
+		private plugin: Plugin, private controller: RunController, private enabled: () => boolean,
+		private addToDictionary: (word: string) => void,
+	) {}
 
 	/** Refreshes the marks of every open Markdown editor. */
 	refresh(): void {
@@ -75,6 +78,10 @@ export class MarkSync implements MarkActions {
 
 	dismiss(mark: FlagMark): void {
 		this.controller.dismissNote(mark.runId, mark.path, mark.index);
+	}
+
+	addWord(word: string): void {
+		this.addToDictionary(word);
 	}
 
 	hide(mark: Mark): void {

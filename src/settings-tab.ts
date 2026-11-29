@@ -1,9 +1,10 @@
 // The settings tab. One list of items serves both renderers: Obsidian 1.13+ reads it through
 // getSettingDefinitions(), and older versions get the same items from display() with the classic Setting API.
 import {
-	type App, PluginSettingTab, requireApiVersion, Setting, type SettingControl, type SettingDefinitionGroup,
+	type App, debounce, PluginSettingTab, requireApiVersion, Setting, type SettingControl, type SettingDefinitionGroup,
 	type SettingDefinitionItem,
 } from "obsidian";
+import type { AcceptedWords } from "./accepted-words";
 import type ProsefixPlugin from "./main";
 import { MACOS_ONLY } from "./platform";
 import { providerFor } from "./prosefix/providers";
@@ -89,6 +90,50 @@ const checks: Section = () => ({
 	items: Object.entries(CHECK_LABELS).map(([tier, label]) => control(`check:${tier}`, label, "", { type: "toggle" })),
 });
 
+/** How long typing in the accepted words pauses before the file is written. */
+const SAVE_MS = 500;
+
+/**
+ * The vault's accept file in a text box, one entry per line. It is read when the row is drawn. It is written once
+ * typing pauses, and at once when the box loses focus.
+ */
+const acceptedWords: Section = (tab) => {
+	const box: Render = (setting) => {
+		const error = setting.descEl.createDiv({ cls: "mod-warning" });
+		const fail = (e: unknown): void => {
+			error.setText(e instanceof Error ? e.message : String(e));
+		};
+		setting.addTextArea((t) => {
+			t.setPlaceholder("Zettelkasten").setDisabled(true);
+			t.inputEl.rows = 8;
+			t.inputEl.addClass("prosefix-accepted-words");
+			let saved = "";
+			const save = debounce(() => {
+				const text = t.getValue();
+				if (text === saved || t.inputEl.disabled) return;
+				saved = text;
+				error.setText("");
+				void tab.words.write(text).catch(fail);
+			}, SAVE_MS, true);
+			void tab.words.read().then((text) => {
+				saved = text;
+				t.setValue(text).setDisabled(false);
+			}, fail);
+			t.onChange(() => save());
+			t.inputEl.addEventListener("blur", () => save.run());
+		});
+	};
+	return {
+		type: "group",
+		heading: "Accepted words",
+		items: [{
+			name: "Words to leave as they are",
+			desc: "One per line. prosefix never changes or flags these words. They are kept in the file that accept_file names in the vault's prosefix settings, so the prosefix command reads them too.",
+			render: box,
+		}],
+	};
+};
+
 /** The current model, as "model with Provider", or the URL for an unknown provider. */
 function describeModel(check: SetupCheck): string {
 	const endpoint = check.doctor?.endpoint;
@@ -134,7 +179,7 @@ const status: Section = (tab) => {
 };
 
 /** In display order. */
-const SECTIONS: Section[] = [defaults, overrides, languageModel, status, checks, advanced];
+const SECTIONS: Section[] = [defaults, overrides, languageModel, status, checks, acceptedWords, advanced];
 
 export class ProsefixSettingTab extends PluginSettingTab {
 	/** True from a Change model click until its modal closes. */
@@ -145,6 +190,11 @@ export class ProsefixSettingTab extends PluginSettingTab {
 
 	constructor(app: App, private plugin: ProsefixPlugin) {
 		super(app, plugin);
+	}
+
+	/** The vault's accept file. */
+	get words(): AcceptedWords {
+		return this.plugin.acceptedWords;
 	}
 
 	/** Off macOS the sections that run prosefix say so instead. */
@@ -223,15 +273,17 @@ export class ProsefixSettingTab extends PluginSettingTab {
 			if (group.heading) new Setting(containerEl).setName(group.heading).setHeading();
 			for (const item of group.items ?? []) {
 				if ("control" in item && item.control) this.renderControl(item);
-				else if ("render" in item && item.render) this.renderCustom(item.name, item.render as Render);
+				else if ("render" in item && item.render) this.renderCustom(item.name, item.desc, item.render as Render);
 				else if ("action" in item && item.action) this.renderAction(item.name, item.desc, item.action);
 			}
 		}
 	}
 
-	private renderCustom(name: string, render: Render): void {
+	private renderCustom(name: string, desc: string | DocumentFragment | undefined, render: Render): void {
 		// The rows' cleanups only stop their watching, which display() and hide() clear for all rows.
-		render(new Setting(this.containerEl).setName(name));
+		const setting = new Setting(this.containerEl).setName(name);
+		if (desc) setting.setDesc(desc);
+		render(setting);
 	}
 
 	private renderAction(name: string, desc: string | DocumentFragment | undefined, action: (el: HTMLElement, index: number) => void): void {

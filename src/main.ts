@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter } from "node:path";
 import { type Modal, Notice, normalizePath, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
+import { AcceptedWords } from "./accepted-words";
 import { MACOS_ONLY } from "./platform";
 import { Prosefix, ProsefixError } from "./prosefix/cli";
 import type { RunOptions } from "./prosefix/args";
@@ -18,7 +19,7 @@ import {
 } from "./settings";
 import { ProsefixSettingTab } from "./settings-tab";
 import { versionProblem } from "./setup-steps";
-import { count } from "./ui/labels";
+import { alikeSaid, count } from "./ui/labels";
 import { highlightField } from "./ui/highlight";
 import { MarkSync } from "./ui/mark-sync";
 import { changeMarks } from "./ui/marks";
@@ -36,6 +37,8 @@ export default class ProsefixPlugin extends Plugin {
 	controller!: RunController;
 	/** The change marks in open notes. */
 	marks!: MarkSync;
+	/** The vault's accept file, which prosefix reads: "Add to dictionary" and the Accepted words setting. */
+	acceptedWords!: AcceptedWords;
 	private versions = new VersionCache(async (path) => (await stat(path)).mtimeMs);
 	/** True from a run request until its options are chosen or it is cancelled. */
 	private choosing = false;
@@ -47,6 +50,7 @@ export default class ProsefixPlugin extends Plugin {
 	override async onload(): Promise<void> {
 		this.settings = mergeSettings(await this.loadData());
 		this.local = loadLocal(this.app);
+		this.acceptedWords = new AcceptedWords(this.app.vault.adapter);
 		this.addSettingTab(new ProsefixSettingTab(this.app, this));
 
 		const dir = normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}/runs`);
@@ -58,7 +62,7 @@ export default class ProsefixPlugin extends Plugin {
 		// The panel says so itself on other platforms, so it is registered everywhere.
 		this.registerView(VIEW_TYPE, (leaf) => new ProsefixView(leaf, this));
 		this.registerEditorExtension(highlightField);
-		this.marks = new MarkSync(this, this.controller, () => this.settings.showMarks);
+		this.marks = new MarkSync(this, this.controller, () => this.settings.showMarks, (word) => void this.addToDictionary(word));
 		this.registerEditorExtension(changeMarks(this.marks));
 		this.register(this.controller.on("change", () => this.marks.refresh()));
 		this.registerEvent(this.app.workspace.on("file-open", () => this.marks.refresh()));
@@ -91,6 +95,23 @@ export default class ProsefixPlugin extends Plugin {
 		};
 		modal.open();
 		return modal;
+	}
+
+	/**
+	 * Adds a word to the vault's accept file, setting up prosefix.toml if needed. Then it undoes the spelling changes
+	 * made from the word, and settles the open flags and questions about it.
+	 */
+	async addToDictionary(word: string): Promise<void> {
+		let added: boolean;
+		try {
+			added = await this.acceptedWords.add(word);
+		} catch (e) {
+			new Notice(`Couldn't add \u201c${word}\u201d to the dictionary. ${e instanceof Error ? e.message : String(e)}`);
+			return;
+		}
+		const results = await this.controller.settleWord(word);
+		const said = added ? `Added \u201c${word}\u201d to the dictionary.` : `\u201c${word}\u201d is already in the dictionary.`;
+		new Notice(results.length === 0 ? said : `${said} ${alikeSaid(true, results)}`);
 	}
 
 	/** For commands: true when they may run. Elsewhere it shows why they can't. */

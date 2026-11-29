@@ -1,0 +1,58 @@
+{
+  "original": "Notes on Zettelkasten and Zettelkasten methods, from the Obsidan forum, in Neovim.\n",
+  "output": "Notes on Zettelkasten and Zettelkasten methods, from the Obsidan forum, in Nevin.\n",
+  "changes": [
+    {
+      "id": "p1",
+      "pass": "proofix",
+      "check": "MORFOLOGIK_RULE_EN_US",
+      "start": 75,
+      "end": 81,
+      "line": 1,
+      "before": "Neovim",
+      "after": "Nevin",
+      "reason": "Possible spelling mistake found.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "proofix",
+      "line": 1,
+      "kind": "alert",
+      "check": "MORFOLOGIK_RULE_EN_US",
+      "message": "Possible spelling mistake found.",
+      "start": 9,
+      "end": 21
+    },
+    {
+      "pass": "proofix",
+      "line": 1,
+      "kind": "alert",
+      "check": "MORFOLOGIK_RULE_EN_US",
+      "message": "Possible spelling mistake found.",
+      "start": 26,
+      "end": 38
+    },
+    {
+      "pass": "proofix",
+      "line": 1,
+      "kind": "undecided",
+      "check": "spelling",
+      "message": "'Obsidan': no model configured",
+      "start": 57,
+      "end": 64,
+      "options": [
+        "Obsidian",
+        "Obsidians"
+      ],
+      "suggestion": null,
+      "confidence": null,
+      "reason": "no model configured",
+      "key": "5a0d3c9e1f7b2a4c6e8d0b13",
+      "explain": "'Obsidan' isn't in the American English dictionary. LanguageTool suggests the spellings shown."
+    }
+  ]
+}

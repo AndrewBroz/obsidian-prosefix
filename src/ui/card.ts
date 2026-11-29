@@ -1,9 +1,10 @@
 // One open question as a card: where it is, the question, the sentence with the words marked, the rule that
-// settles it, the model's suggestion, and the answers. Number keys pick the numbered options, so each option shows its number.
+// settles it, the model's suggestion, and the answers. A spelling question can also add its word to the dictionary. Number keys pick the numbered options, so each option shows its number.
+import { dictionaryWord } from "../accepted-words";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
 import type { NoteState } from "../runs/model";
 import { questionContext } from "../text";
-import { fileName } from "./labels";
+import { ADD_WORD, fileName } from "./labels";
 
 /** The question line when the message is missing or is shown as the rule. */
 const FALLBACK_QUESTION = "Which is right here?";
@@ -15,6 +16,8 @@ export interface CardActions {
 	edit: () => void;
 	/** Opens the note and marks the words. */
 	open: () => void;
+	/** Adds the question's word to the vault's dictionary. Only spelling questions offer it. */
+	addWord: (word: string) => void;
 }
 
 /**
@@ -164,5 +167,11 @@ export function renderCard(
 	keep.addEventListener("click", () => actions.pick(KEEP));
 	answers.createEl("button", { cls: "prosefix-quiet", text: "Edit…", attr: { "aria-label": "Write it your way (E)" } })
 		.addEventListener("click", () => actions.edit());
+	const word = dictionaryWord(item, item.start !== undefined && item.end !== undefined ? note.text.slice(item.start, item.end) : undefined);
+	if (word !== null) {
+		answers.createEl("button", {
+			cls: "prosefix-quiet prosefix-add-word", text: ADD_WORD, attr: { "aria-label": `Add \u201c${word}\u201d to the dictionary` },
+		}).addEventListener("click", () => actions.addWord(word));
+	}
 	return card;
 }
