@@ -23,7 +23,9 @@ export function appliedOnly<T extends Change>(changes: T[]): T[] {
  * The texts are lined up line by line (alignedRegions). Within the region that holds the span, the difference is the
  * one edit between that region's common start and common end (minimalEdit), so a span is carried only across text
  * that is the same on both sides of it. An empty span (a deletion's place) touches an edit that starts or ends at
- * it, because either side could be its place; at the edge of two regions it must be clear in both.
+ * it, because either side could be its place; at the edge of two regions it must be clear in both. A region that
+ * differs only in padding, as when Obsidian lines up a table's columns, carries a span by the characters around it,
+ * if its text is the same.
  */
 export function carry(from: string, to: string, span: Span): Span | null {
 	const a = editorLineEnds(from);
@@ -38,12 +40,43 @@ export function carry(from: string, to: string, span: Span): Span | null {
 		if (edit) {
 			const from = r.a.start + edit.from;
 			const to = r.a.start + edit.to;
-			if (start === end ? from <= start && start <= to : from < end && start < to) return null;
+			if (start === end ? from <= start && start <= to : from < end && start < to) {
+				const ra = a.slice(r.a.start, r.a.end);
+				const rb = b.slice(r.b.start, r.b.end);
+				if (start === end || unpadded(ra) !== unpadded(rb)) return null;
+				const moved = {
+					start: r.b.start + sameSpot(ra, rb, start - r.a.start, true),
+					end: r.b.start + sameSpot(ra, rb, end - r.a.start, false),
+				};
+				if (b.slice(moved.start, moved.end) !== a.slice(start, end)) return null;
+				found ??= moved;
+				continue;
+			}
 			if (to <= start) grow += edit.text.length - (edit.to - edit.from);
 		}
 		found ??= { start: start + grow, end: end + grow };
 	}
 	return found && { start: fileOffset(to, found.start), end: fileOffset(to, found.end) };
+}
+
+/** Padding: what Obsidian adds when it lines up a table's columns. */
+const PADDING = /[ \t-]/;
+
+export function unpadded(text: string): string {
+	return text.replace(new RegExp(PADDING, "g"), "");
+}
+
+/**
+ * Where `offset` in `before` is in `after`, which differs from it only in padding: past the same number of other
+ * characters. A mark's start goes past the padding that follows, so it stays on its first word; its end stays right
+ * after its last.
+ */
+export function sameSpot(before: string, after: string, offset: number, start: boolean): number {
+	let words = unpadded(before.slice(0, offset)).length;
+	let i = 0;
+	for (; i < after.length && words > 0; i++) if (!PADDING.test(after[i] ?? "")) words--;
+	if (start) while (i < after.length && PADDING.test(after[i] ?? "")) i++;
+	return i;
 }
 
 /**

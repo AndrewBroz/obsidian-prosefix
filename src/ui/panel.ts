@@ -289,6 +289,7 @@ export class ProsefixView extends ItemView {
 						? this.plugin.controller.redoChange(run.id, path, change)
 						: this.plugin.controller.undoChange(run.id, path, change),
 					(path, change) => this.showChange(run, path, change),
+					(change) => this.plugin.controller.flipAlike(run.id, change),
 				));
 			});
 		}

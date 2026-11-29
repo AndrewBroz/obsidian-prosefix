@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../../src/runs/model";
-import { appliedSummary, count, doneLine, noteLabel, scopeLabel, UNDONE } from "../../src/ui/labels";
+import { alikeSaid, appliedSummary, count, doneLine, noteLabel, scopeLabel, UNDONE } from "../../src/ui/labels";
 
 function run(scope: string, isFolder: boolean, total = 1): Run {
 	return { scope, isFolder, total } as Run;
@@ -72,5 +72,13 @@ describe("appliedSummary", () => {
 	it("says a run was undone, not that it needed nothing", () => {
 		expect(appliedSummary(done(note(0, 0, "unchanged", "Restored.")))).toBe(UNDONE);
 		expect(appliedSummary(done(note(0, 0, "unchanged", "Restored."), note(0, 0)))).toBe(UNDONE);
+	});
+});
+
+describe("alikeSaid", () => {
+	it("counts the changes flipped, and says why one was left", () => {
+		expect(alikeSaid(true, ["undone", "undone"])).toBe("Undid 2 changes.");
+		expect(alikeSaid(false, ["redone"])).toBe("Redid 1 change.");
+		expect(alikeSaid(true, ["undone", "moved", "undone"])).toMatch(/^Undid 2 of 3 changes\. This part of the note has changed/);
 	});
 });

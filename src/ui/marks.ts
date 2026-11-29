@@ -9,7 +9,9 @@ import {
 	ViewPlugin, WidgetType,
 } from "@codemirror/view";
 import type { AppliedChange, Flag } from "../runs/model";
-import { changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
+import { sameSpot, unpadded } from "../runs/places";
+import { alikeButton, changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
+import { tableMarkAt, tableMarks } from "./table-marks";
 
 /** A change to mark, from `from` to `to` in the editor. A deletion has `from` equal to `to`. */
 export interface ChangeMark {
@@ -40,6 +42,10 @@ export type Mark = ChangeMark | FlagMark;
 export interface MarkActions {
 	undo(mark: ChangeMark): void;
 	redo(mark: ChangeMark): void;
+	/** How many changes in the run are alike to the mark's (alikeIn), the mark's own among them. */
+	alike(mark: ChangeMark): number;
+	/** Undoes, or redoes, every change alike to the mark's. */
+	flipAlike(mark: ChangeMark): void;
 	dismiss(mark: FlagMark): void;
 	hide(mark: Mark): void;
 	hideAll(mark: Mark): void;
@@ -92,17 +98,32 @@ function decorations(marks: Mark[]): DecorationSet {
 
 /**
  * The marks after an edit: each moves with the text, and one whose text the edit touched is dropped. Typing right
- * before or after a mark leaves it; typing where a deletion was drops that one.
+ * before or after a mark leaves it; typing where a deletion was drops that one. An edit that changes only spaces, tabs
+ * and hyphens is padding: Obsidian pads a table's columns and its delimiter row whenever a cell is edited, rewriting the
+ * whole table. A mark in it keeps its place among the other characters, if its own text is unchanged.
  */
 export function mapMarks<T extends { from: number; to: number }>(marks: T[], tr: Transaction): T[] {
+	const spacing: Array<{ fromA: number; toA: number; fromB: number; before: string; after: string }> = [];
+	const edits: Array<{ fromA: number; toA: number }> = [];
+	tr.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
+		const before = tr.startState.doc.sliceString(fromA, toA);
+		const after = inserted.toString();
+		if (unpadded(before) === unpadded(after)) spacing.push({ fromA, toA, fromB, before, after });
+		else edits.push({ fromA, toA });
+	});
+	const map = (pos: number, start: boolean): number => {
+		const c = spacing.find((s) => s.fromA <= pos && pos <= s.toA);
+		return c ? c.fromB + sameSpot(c.before, c.after, pos - c.fromA, start) : tr.changes.mapPos(pos, start ? 1 : -1);
+	};
 	return marks.flatMap((m) => {
-		let touched = false;
-		tr.changes.iterChangedRanges((fromA, toA) => {
-			if (m.from === m.to ? fromA <= m.from && m.from <= toA : fromA < m.to && m.from < toA) touched = true;
-		});
+		const touched = edits.some(({ fromA, toA }) =>
+			m.from === m.to ? fromA <= m.from && m.from <= toA : fromA < m.to && m.from < toA);
 		if (touched) return [];
-		const from = tr.changes.mapPos(m.from, 1);
-		return [{ ...m, from, to: Math.max(from, tr.changes.mapPos(m.to, -1)) }];
+		const from = map(m.from, true);
+		const to = Math.max(from, map(m.to, false));
+		// Spaces or hyphens typed inside a mark's words change them.
+		if (tr.newDoc.sliceString(from, to) !== tr.startState.doc.sliceString(m.from, m.to)) return [];
+		return [{ ...m, from, to }];
 	});
 }
 
@@ -159,6 +180,8 @@ function tooltipDom(mark: Mark, actions: MarkActions): HTMLElement {
 	const row = buttons();
 	if (mark.change.undone) button(row, "Redo", () => actions.redo(mark));
 	else button(row, "Undo", () => actions.undo(mark));
+	const alike = actions.alike(mark);
+	if (alike > 1) button(row, alikeButton(mark.change, alike), () => actions.flipAlike(mark));
 	button(row, "Hide", () => actions.hide(mark));
 	button(row, HIDE_NOTE_MARKS, () => actions.hideAll(mark));
 	return dom;
@@ -213,6 +236,11 @@ const pinOnClick = ViewPlugin.fromClass(class {
 		if (element?.closest(".prosefix-mark-tooltip")) return;
 		const view = this.view;
 		const pinned = view.state.field(pinnedField);
+		// A table's marks have their own popover (table-marks.ts).
+		if (element?.closest(".prosefix-table-popover") || tableMarkAt(view, event.clientX, event.clientY)) {
+			if (pinned) view.dispatch({ effects: pinMark.of(null) });
+			return;
+		}
 		const pos = view.contentDOM.contains(target) ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null;
 		const mark = pos === null ? undefined : markAt(view.state.field(marksField).marks, pos);
 		if (mark && event.button === 0) view.dispatch({ effects: [pinMark.of(subject(mark)), closeHoverTooltips] });
@@ -249,5 +277,13 @@ export function changeMarks(actions: MarkActions): Extension {
 			return tooltip(mark);
 		}, { hideOnChange: true }),
 		pinOnClick,
+		tableMarks((view) => view.state.field(marksField).marks, (mark, close) => {
+			const dom = tooltipDom(mark, actions);
+			// A button's action rewrites the note, which redraws the marks: the popover's mark may be gone.
+			dom.addEventListener("click", (event) => {
+				if ((event.target as Element | null)?.closest("button")) close();
+			});
+			return dom;
+		}),
 	];
 }

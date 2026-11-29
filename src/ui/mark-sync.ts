@@ -2,9 +2,9 @@
 // note opens, and when the setting changes. A note's marks are its newest run's changes, found in the editor's text.
 import { MarkdownView, Notice, type Plugin } from "obsidian";
 import type { ChangeUndo, RunController } from "../runs/controller";
-import type { NoteState, Run } from "../runs/model";
+import { alikeIn, type NoteState, type Run } from "../runs/model";
 import { editorView } from "./highlight";
-import { NOT_UNDONE } from "./labels";
+import { alikeSaid, NOT_UNDONE } from "./labels";
 import { setMarks, type ChangeMark, type FlagMark, type Mark, type MarkActions } from "./marks";
 
 /** The newest run that holds the note. Its marks are the only ones shown, even when it has no changes left. */
@@ -61,6 +61,16 @@ export class MarkSync implements MarkActions {
 
 	redo(mark: ChangeMark): void {
 		void this.controller.redoChange(mark.runId, mark.path, mark.change).then(say);
+	}
+
+	alike(mark: ChangeMark): number {
+		const run = this.controller.runs.find((r) => r.id === mark.runId);
+		return run ? alikeIn(run, mark.change).length : 0;
+	}
+
+	flipAlike(mark: ChangeMark): void {
+		const undo = !(mark.change.undone ?? false);
+		void this.controller.flipAlike(mark.runId, mark.change).then((results) => new Notice(alikeSaid(undo, results)));
 	}
 
 	dismiss(mark: FlagMark): void {

@@ -5,6 +5,7 @@ import { type Modal, Notice, normalizePath, Platform, Plugin, TFile, TFolder, ty
 import { MACOS_ONLY } from "./platform";
 import { Prosefix, ProsefixError } from "./prosefix/cli";
 import type { RunOptions } from "./prosefix/args";
+import type { SettingsReport } from "./prosefix/contract";
 import { buildEnv, findExecutable, MAC_DIRS, parseEnvLines, searchPath } from "./prosefix/locate";
 import { VersionCache } from "./prosefix/version-cache";
 import { ObsidianNoteIO } from "./runs/obsidian-io";
@@ -12,7 +13,7 @@ import { RunController } from "./runs/controller";
 import { lazyTarget, openQuestions, type Run } from "./runs/model";
 import { RunStore } from "./runs/store";
 import {
-	automaticLabel, DEFAULT_SETTINGS, loadLocal, mergeSettings, rememberRunChoices, runOptions, saveLocal, type LocalSettings,
+	DEFAULT_SETTINGS, loadLocal, mergeSettings, rememberRunChoices, runOptions, saveLocal, type LocalSettings,
 	type Settings,
 } from "./settings";
 import { ProsefixSettingTab } from "./settings-tab";
@@ -202,12 +203,18 @@ export default class ProsefixPlugin extends Plugin {
 		await run;
 	}
 
+	/** Opens Obsidian's settings at this plugin's tab. The settings window isn't in Obsidian's typed API. */
+	openSettings(): void {
+		const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): unknown } }).setting;
+		setting?.open();
+		setting?.openTabById(this.manifest.id);
+	}
+
 	/** The run's options: from the run dialog, or the defaults when it is turned off. Null when cancelled. */
 	private askOptions(target: { path: string; isFolder: boolean }): Promise<RunOptions | null> {
 		if (!this.settings.showRunDialog) return Promise.resolve(runOptions(this.settings));
-		// "Automatic" in the dialog names the guide prosefix picks for these notes.
-		const automatic = async (options: RunOptions): Promise<string | null> =>
-			automaticLabel(await this.controller.settingsFor(target.path, options));
+		// The dialog names the variety and guide prosefix picks for these notes.
+		const describe = (options: RunOptions): Promise<SettingsReport> => this.controller.settingsFor(target.path, options);
 		return new Promise((resolve) => {
 			const done = (options: RunOptions | null): void => {
 				this.runDialog = null;
@@ -219,7 +226,7 @@ export default class ProsefixPlugin extends Plugin {
 					void this.saveSettings();
 				}
 				done(options);
-			}, () => done(null), automatic);
+			}, () => done(null), describe, () => this.openSettings());
 			this.openModal(this.runDialog);
 		});
 	}

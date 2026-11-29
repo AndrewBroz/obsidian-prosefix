@@ -100,6 +100,19 @@ export interface Run {
 	error: { message: string; details: string; kind?: ProsefixErrorKind } | null;
 }
 
+/** Whether two changes are alike: the same check made the same words into the same result, as "vs." into "v". */
+export function alike(a: Change, b: Change): boolean {
+	return a.check === b.check && a.before === b.before && a.after === b.after;
+}
+
+/** The changes in the run alike to `change` and undone or not as it is, `change` among them, with their notes. */
+export function alikeIn(run: Run, change: AppliedChange): Array<{ note: NoteState; change: AppliedChange }> {
+	const undone = change.undone ?? false;
+	return run.notes.flatMap((note) => note.changes
+		.filter((c) => alike(c, change) && (c.undone ?? false) === undone && c.place !== undefined)
+		.map((c) => ({ note, change: c })));
+}
+
 export function appliedCount(run: Run): number {
 	return run.notes.reduce((sum, n) => sum + n.changes.filter((c) => !c.undone).length, 0);
 }

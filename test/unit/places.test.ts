@@ -216,3 +216,19 @@ describe("setPlaces", () => {
 		]);
 	});
 });
+
+describe("carry across table padding", () => {
+	const table = "Intro.\n\n| Term | Meaning |\n| --- | --- |\n| colour | a receive here |\n| two | it works—mostly |\n";
+	const padded = "Intro.\n\n| Term   | Meaning         |\n| ------ | --------------- |\n| colour | a receive here  |\n| two    | it works—mostly |\n";
+
+	it("carries a span in a table whose columns Obsidian lined up", () => {
+		const at = table.indexOf("receive");
+		const span = carry(table, padded, { start: at, end: at + "receive".length });
+		expect(span && padded.slice(span.start, span.end)).toBe("receive");
+	});
+
+	it("still drops a span whose words changed", () => {
+		const at = table.indexOf("receive");
+		expect(carry(table, padded.replace("receive", "recieve"), { start: at, end: at + 7 })).toBeNull();
+	});
+});
