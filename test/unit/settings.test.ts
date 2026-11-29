@@ -49,7 +49,7 @@ describe("matchLabel", () => {
 		path: "/v/a.md", status: "ok" as const, reason: null,
 		settings: { target, style: null, only: [], skip: [], target_source: "detected", guide: "chicago", style_source: "default" },
 	});
-	const report = (...files: ReturnType<typeof file>[]) => ({ schema: 1, prosefix: "0.7.0", files });
+	const report = (...files: ReturnType<typeof file>[]) => ({ schema: 1, prosefix: "0.8.0", files });
 
 	it("names the variety prosefix finds in the notes", () => {
 		expect(matchLabel(report(file("us")))).toBe("Match the note (US)");
@@ -162,6 +162,11 @@ describe("controls", () => {
 	it("drops saved conventions prosefix doesn't know", () => {
 		expect(mergeSettings({ conventions: { serial_comma: "never", numbers: "roman", nope: "x" } }).conventions)
 			.toEqual({ serial_comma: "never" });
+	});
+
+	it("keeps -ise as a UK spelling override, since the Oxford guide's rule is Oxford spelling", () => {
+		expect(mergeSettings({ conventions: { uk_spelling: "ise" } }).conventions).toEqual({ uk_spelling: "ise" });
+		expect(runOptions(mergeSettings({ conventions: { uk_spelling: "ise" } })).conventions).toEqual({ uk_spelling: "ise" });
 	});
 
 	it("drops saved skip names prosefix doesn't know", () => {

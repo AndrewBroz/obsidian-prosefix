@@ -8,13 +8,13 @@ import {
 
 function doctor(found: boolean): DoctorReport {
 	return {
-		schema: 1, prosefix: "0.7.0", python: "3.12.7", tools: [],
+		schema: 1, prosefix: "0.8.0", python: "3.12.7", tools: [],
 		endpoint: { found, url: found ? "http://localhost:11434/v1" : null, model: found ? "small-1" : null, source: null, error: null },
 		config_file: "/x/config.toml", settings_file: null,
 	};
 }
 
-const ready: SetupState = { brew: true, prosefix: true, version: "0.7.0", doctor: doctor(true), modelSkipped: false };
+const ready: SetupState = { brew: true, prosefix: true, version: "0.8.0", doctor: doctor(true), modelSkipped: false };
 
 describe("nextStep", () => {
 	it("asks for Homebrew when neither it nor prosefix is there", () => {
@@ -75,11 +75,11 @@ describe("versionProblem", () => {
 
 	it("is too old below the minimum version", () => {
 		expect(versionProblem("0.3.2")).toMatchObject({ kind: "too-old", message: "prosefix 0.3.2 is older than this plugin needs." });
-		expect(versionProblem("0.6.0")).toMatchObject({ kind: "too-old" });
+		expect(versionProblem("0.7.0")).toMatchObject({ kind: "too-old" });
 	});
 
 	it("is null for a new enough version", () => {
-		expect(versionProblem("0.7.0")).toBeNull();
+		expect(versionProblem("0.8.0")).toBeNull();
 		expect(versionProblem("1.0.0")).toBeNull();
 	});
 });
