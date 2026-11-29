@@ -10,6 +10,7 @@ import {
 } from "@codemirror/view";
 import type { AppliedChange, Flag } from "../runs/model";
 import { alikeButton, changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
+import { tableMarkAt, tableMarks } from "./table-marks";
 
 /** A change to mark, from `from` to `to` in the editor. A deletion has `from` equal to `to`. */
 export interface ChangeMark {
@@ -219,8 +220,11 @@ const pinOnClick = ViewPlugin.fromClass(class {
 		if (element?.closest(".prosefix-mark-tooltip")) return;
 		const view = this.view;
 		const pinned = view.state.field(pinnedField);
-		const pos = view.contentDOM.contains(target) ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null;
-		const mark = pos === null ? undefined : markAt(view.state.field(marksField).marks, pos);
+		const inside = view.contentDOM.contains(target);
+		const pos = inside ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null;
+		// A table's words are in a widget, so its marks are found by their highlights (table-marks.ts).
+		const mark = (inside ? tableMarkAt(view, event.clientX, event.clientY) : undefined) ??
+			(pos === null ? undefined : markAt(view.state.field(marksField).marks, pos));
 		if (mark && event.button === 0) view.dispatch({ effects: [pinMark.of(subject(mark)), closeHoverTooltips] });
 		else if (pinned) view.dispatch({ effects: pinMark.of(null) });
 	};
@@ -255,5 +259,6 @@ export function changeMarks(actions: MarkActions): Extension {
 			return tooltip(mark);
 		}, { hideOnChange: true }),
 		pinOnClick,
+		tableMarks((view) => view.state.field(marksField).marks),
 	];
 }

@@ -16,6 +16,8 @@ export interface Settings {
 	skip: string[];
 	/** Write quotes, apostrophes and dashes as typed, for notes whose theme or publishing tool converts them. */
 	keyboardCharacters: boolean;
+	/** The style guide's rules the user overrides, by prosefix's names (CONVENTION_LABELS). */
+	conventions: Record<string, string>;
 	jobs: number | null;
 	timeout: number | null;
 	/** Set when the user chose "Skip for now" at the model step of setup. */
@@ -24,7 +26,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
 	english: "detect", style: "", model: "auto", showRunDialog: true, showMarks: true, capitals: true, skip: [],
-	keyboardCharacters: false, jobs: null, timeout: null,
+	keyboardCharacters: false, conventions: {}, jobs: null, timeout: null,
 	modelSkipped: false,
 };
 
@@ -92,6 +94,33 @@ function byNote(words: string, report: SettingsReport, name: (settings: FileSett
 	return names.length === 0 ? `${words} (${last})` : `${words} (${names.join(", ")} or ${last}, by note)`;
 }
 
+/**
+ * The style guide's rules a user can override, by prosefix's names, with the words for each choice. The empty choice
+ * passes no flag: the guide's rule, unless a note or prosefix settings file sets one.
+ */
+export const CONVENTION_LABELS: Record<string, { name: string; desc: string; options: Record<string, string> }> = {
+	serial_comma: {
+		name: "Serial comma", desc: "The comma before the last item of a list.",
+		options: { "": "The style guide's rule", always: "Always: red, white, and blue", never: "Never: red, white and blue" },
+	},
+	quote_punctuation: {
+		name: "Commas and full stops at quotes", desc: "Whether they go inside a closing quote.",
+		options: { "": "The style guide's rule", inside: "Always inside: “word,”", logical: "Only where they belong: “word”," },
+	},
+	numbers: {
+		name: "Numbers", desc: "Whether small numbers are spelled out.",
+		options: { "": "The style guide's rule", words: "Spell out small numbers", numerals: "Leave numerals" },
+	},
+	uk_endings: {
+		name: "UK -ise or -ize", desc: "Endings in UK English. Oxford spelling uses -ize.",
+		options: { "": "-ise, as in realise", ize: "-ize, as in realize" },
+	},
+	voice: {
+		name: "Matters of taste", desc: "Commas and other choices a writer may make either way.",
+		options: { "": "Apply the style guide's choice", own: "Ask me about each one" },
+	},
+};
+
 export const MODEL_LABELS: Record<ModelUse, string> = {
 	auto: "Use it", cached: "Only answers it gave before", none: "Don't use it",
 };
@@ -115,8 +144,10 @@ export function mergeSettings(saved: unknown): Settings {
 		showRunDialog: typeof s.showRunDialog === "boolean" ? s.showRunDialog : d.showRunDialog,
 		showMarks: typeof s.showMarks === "boolean" ? s.showMarks : d.showMarks,
 		capitals: typeof s.capitals === "boolean" ? s.capitals : d.capitals,
-		skip: Array.isArray(s.skip) && s.skip.every((x) => typeof x === "string") ? [...s.skip] : [],
+		// Names prosefix doesn't know are dropped: older versions took the list as typed text.
+		skip: Array.isArray(s.skip) ? s.skip.filter((x): x is string => typeof x === "string" && TIERS.includes(x)) : [],
 		// Plugin 0.4.1 called it straightQuotes.
+		conventions: conventionsOf(s.conventions),
 		keyboardCharacters: typeof s.keyboardCharacters === "boolean" ? s.keyboardCharacters
 			: typeof s.straightQuotes === "boolean" ? s.straightQuotes : d.keyboardCharacters,
 		jobs: positive(s.jobs) ? s.jobs : d.jobs,
@@ -125,10 +156,17 @@ export function mergeSettings(saved: unknown): Settings {
 	};
 }
 
+/** The saved conventions that prosefix knows, with values it takes. */
+function conventionsOf(saved: unknown): Record<string, string> {
+	if (typeof saved !== "object" || saved === null) return {};
+	return Object.fromEntries(Object.entries(saved).filter(([name, value]) =>
+		typeof value === "string" && value !== "" && value in (CONVENTION_LABELS[name]?.options ?? {})));
+}
+
 export function runOptions(settings: Settings): RunOptions {
-	const { english, style, model, capitals, skip, keyboardCharacters, jobs, timeout } = settings;
+	const { english, style, model, capitals, skip, keyboardCharacters, conventions, jobs, timeout } = settings;
 	const skipped = capitals || skip.includes("capitals") ? [...skip] : [...skip, "capitals"];
-	return { english, style, model, skip: skipped, keyboardCharacters, jobs, timeout };
+	return { english, style, model, skip: skipped, keyboardCharacters, conventions: { ...conventions }, jobs, timeout };
 }
 
 /** "Don't show this again" in the run dialog: its choices become the defaults, and runs stop asking. */
@@ -136,32 +174,73 @@ export function rememberRunChoices(settings: Settings, options: RunOptions): voi
 	const { english, style, model, keyboardCharacters } = options;
 	const capitals = !options.skip.includes("capitals");
 	const skip = options.skip.filter((tier) => tier !== "capitals");
-	Object.assign(settings, { english, style, model, keyboardCharacters, capitals, skip, showRunDialog: false });
+	const conventions = { ...options.conventions };
+	Object.assign(settings, { english, style, model, keyboardCharacters, conventions, capitals, skip, showRunDialog: false });
 }
 
-/** The keys of the settings controls: every setting, plus the three per-device ones. */
-export type ControlKey = keyof Settings | keyof LocalSettings;
+/**
+ * What each check does, in prosefix's order, for "Checks to include". Capital letters has its own toggle in Defaults,
+ * since it changes more than the others.
+ */
+export const CHECK_LABELS: Record<string, string> = {
+	variety: "US or UK spelling",
+	guide: "The style guide's word choices",
+	ambiguous: "Words spelled by meaning, such as licence and license",
+	numbers: "Numbers as words or numerals",
+	"serial-comma": "The serial comma",
+	abbreviations: "Abbreviations, such as e.g. and Dr.",
+	punctuation: "Dashes, number ranges, quotes and apostrophes",
+	hygiene: "Line endings and stray spaces",
+	mechanical: "Grammar, with LanguageTool",
+	basics: "Doubled words, and spaces around commas and full stops",
+	typos: "Misspellings",
+	adjudicated: "LanguageTool's corrections, checked by the language model",
+	confusables: "Words often confused, such as its and it's",
+	compounds: "Compound words, such as e-mail and email",
+	commas: "Comma placement",
+};
+
+/** A check's control in "Checks to include": on runs the check, off adds it to `skip`. */
+export type CheckKey = `check:${string}`;
+
+/** A convention's control: its value, or "" for the guide's rule. */
+export type ConventionKey = `convention:${string}`;
+
+/** The keys of the settings controls: every setting, the three per-device ones, one per check and one per convention. */
+export type ControlKey = keyof Settings | keyof LocalSettings | CheckKey | ConventionKey;
 
 function isLocalKey(key: ControlKey): key is keyof LocalSettings {
 	return key in LOCAL_KEYS;
 }
 
-function parseList(text: string): string[] {
-	return text.split(",").map((x) => x.trim()).filter(Boolean);
+function isCheckKey(key: ControlKey): key is CheckKey {
+	return key.startsWith("check:");
 }
 
-/** The value a control shows. Skip is comma-separated text, and no jobs or timeout is blank. */
+function isConventionKey(key: ControlKey): key is ConventionKey {
+	return key.startsWith("convention:");
+}
+
+/** The value a control shows. A check is on unless skipped, and no jobs or timeout is blank. */
 export function readControl(settings: Settings, local: LocalSettings, key: ControlKey): unknown {
 	if (isLocalKey(key)) return local[key];
-	if (key === "skip") return settings.skip.join(", ");
+	if (isCheckKey(key)) return !settings.skip.includes(key.slice("check:".length));
+	if (isConventionKey(key)) return settings.conventions[key.slice("convention:".length)] ?? "";
 	if (key === "jobs" || key === "timeout") return settings[key] === null ? "" : String(settings[key]);
 	return settings[key];
 }
 
-/** Stores what a control holds. The text for skip, jobs and timeout is parsed; validate it first. */
+/** Stores what a control holds. The text for jobs and timeout is parsed; validate it first. */
 export function writeControl(settings: Settings, local: LocalSettings, key: ControlKey, value: unknown): void {
 	if (isLocalKey(key)) local[key] = String(value);
-	else if (key === "skip") settings.skip = parseList(String(value));
+	else if (isCheckKey(key)) {
+		const tier = key.slice("check:".length);
+		settings.skip = value === true ? settings.skip.filter((t) => t !== tier) : [...new Set([...settings.skip, tier])];
+	} else if (isConventionKey(key)) {
+		const name = key.slice("convention:".length);
+		const { [name]: _, ...rest } = settings.conventions;
+		settings.conventions = value === "" ? rest : { ...rest, [name]: String(value) };
+	}
 	else if (key === "jobs" || key === "timeout") settings[key] = String(value).trim() === "" ? null : Number(value);
 	else (settings as unknown as Record<string, unknown>)[key] = value;
 }
@@ -169,10 +248,6 @@ export function writeControl(settings: Settings, local: LocalSettings, key: Cont
 /** A message for a value that can't be stored, or undefined when it is fine. */
 export function validateControl(key: ControlKey, value: unknown): string | undefined {
 	const text = String(value);
-	if (key === "skip") {
-		const unknown = parseList(text).filter((name) => !TIERS.includes(name));
-		return unknown.length > 0 ? `Unknown: ${unknown.join(", ")}. Use names from ${TIERS.join(", ")}.` : undefined;
-	}
 	if (key === "jobs") {
 		return text.trim() === "" || /^[1-9]\d*$/.test(text.trim()) ? undefined : "Enter a whole number above 0, or leave blank.";
 	}

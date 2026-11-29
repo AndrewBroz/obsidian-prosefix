@@ -42,6 +42,7 @@ const SETTINGS = {
 const DEFAULT_FOR = { us: "chicago", uk: "oxford" };
 const FLAGS_WITH_VALUE = new Set([
 	"--llm", "--url", "--model", "--stdin-filename", "--target", "--style", "--skip", "--only", "--jobs", "--timeout",
+	"--serial-comma", "--quote-punctuation", "--numbers", "--uk-endings", "--voice",
 	"--quote-marks", "--characters",
 ]);
 

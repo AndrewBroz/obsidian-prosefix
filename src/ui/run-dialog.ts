@@ -7,7 +7,7 @@ import { type App, Modal, Setting } from "obsidian";
 import type { English, ModelUse, RunOptions, StyleGuide } from "../prosefix/args";
 import type { SettingsReport } from "../prosefix/contract";
 import {
-	automaticLabel, ENGLISH_LABELS, ENGLISH_NAME, matchLabel, MODEL_LABELS, runOptions, STYLE_LABELS, validateControl,
+	automaticLabel, CHECK_LABELS, CONVENTION_LABELS, ENGLISH_LABELS, ENGLISH_NAME, matchLabel, MODEL_LABELS, runOptions, STYLE_LABELS,
 	type Settings,
 } from "../settings";
 import { fileName } from "./labels";
@@ -94,22 +94,27 @@ export class RunDialog extends Modal {
 			.setName("Keyboard characters")
 			.setDesc("Write quotes, apostrophes and dashes as typed: \" and ', -- and ---.")
 			.addToggle((t) => t.setValue(options.keyboardCharacters).onChange((on) => (options.keyboardCharacters = on)));
-		const skip = new Setting(details)
-			.setName("Skip checks")
-			.setDesc("Names of checks to leave out, separated by commas.");
-		const desc = skip.descEl.getText();
-		skip.addText((t) => t
-			.setPlaceholder("typos, commas")
-			.setValue(options.skip.filter((tier) => tier !== "capitals").join(", "))
-			.onChange((text) => {
-				const problem = validateControl("skip", text);
-				skip.descEl.setText(problem ?? desc);
-				skip.descEl.toggleClass("mod-warning", problem !== undefined);
-				if (problem) return;
-				const capitals = options.skip.includes("capitals") ? ["capitals"] : [];
-				const named = text.split(",").map((x) => x.trim()).filter(Boolean);
-				options.skip = [...new Set([...named, ...capitals])];
-			}));
+		for (const [name, c] of Object.entries(CONVENTION_LABELS)) {
+			new Setting(details).setName(c.name).setDesc(c.desc).addDropdown((d) => d
+				.addOptions(c.options)
+				.setValue(options.conventions[name] ?? "")
+				.onChange((value) => {
+					const { [name]: _, ...rest } = options.conventions;
+					options.conventions = value === "" ? rest : { ...rest, [name]: value };
+				}));
+		}
+		// One checkbox per check, in the order prosefix runs them, all on unless skipped.
+		new Setting(details).setName("Checks to include").setHeading();
+		const list = details.createDiv({ cls: "prosefix-checks" });
+		for (const [tier, label] of Object.entries(CHECK_LABELS)) {
+			const row = list.createEl("label", { cls: "prosefix-check" });
+			const box = row.createEl("input", { type: "checkbox" });
+			box.checked = !options.skip.includes(tier);
+			box.addEventListener("change", () => {
+				options.skip = box.checked ? options.skip.filter((t) => t !== tier) : [...options.skip, tier];
+			});
+			row.appendText(label);
+		}
 		new Setting(details)
 			.setName("All settings")
 			.setDesc("Files at once, the model's timeout, where prosefix is, and the defaults.")

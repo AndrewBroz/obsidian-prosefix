@@ -773,3 +773,32 @@ button.prosefix-lazy {
 .prosefix-more-options > .setting-item {
 	padding-left: var(--size-4-4);
 }
+
+/* The marks in a live preview table, drawn as highlights over the rendered cells (table-marks.ts). A highlight takes
+   only colours and text decoration, so the underline stands in for the mark's bottom border. */
+::highlight(prosefix-change) {
+	background-color: hsla(var(--color-accent-hsl), 0.12);
+	text-decoration: underline solid var(--color-accent) 2px;
+}
+
+::highlight(prosefix-change-undone) {
+	text-decoration: underline dashed var(--color-accent) 1px;
+}
+
+::highlight(prosefix-flag) {
+	text-decoration: underline dotted var(--color-orange) 2px;
+}
+
+/* The run dialog's checks: one checkbox per line, under their heading. */
+.prosefix-checks {
+	display: grid;
+	gap: var(--size-4-1);
+	padding: 0 0 var(--size-4-2) var(--size-4-4);
+}
+
+.prosefix-check {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	font-size: var(--font-ui-small);
+}

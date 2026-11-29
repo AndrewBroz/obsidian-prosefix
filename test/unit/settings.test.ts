@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { TIERS } from "../../src/prosefix/args";
 import {
-	automaticLabel, DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, matchLabel, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
+	automaticLabel, CHECK_LABELS, DEFAULT_SETTINGS, LOCAL_KEYS, loadLocal, matchLabel, mergeSettings, readControl, rememberRunChoices, runOptions, saveLocal,
 	validateControl, writeControl,
 	type LocalSettings, type LocalStorage, type Settings,
 } from "../../src/settings";
@@ -99,7 +100,7 @@ describe("mergeSettings", () => {
 	it("keeps valid saved values", () => {
 		const saved: Settings = {
 			english: "us", style: "ap", model: "cached", showRunDialog: false, showMarks: false, capitals: false,
-			skip: ["typos"], keyboardCharacters: true, jobs: 4, timeout: 30, modelSkipped: true,
+			skip: ["typos"], keyboardCharacters: true, conventions: { serial_comma: "never" }, jobs: 4, timeout: 30, modelSkipped: true,
 		};
 		expect(mergeSettings(saved)).toEqual(saved);
 	});
@@ -132,11 +133,39 @@ describe("controls", () => {
 		expect(readControl(settings, local, "english")).toBe("uk");
 	});
 
-	it("shows skip as comma-separated text and parses it back", () => {
+	it("shows each check on unless skipped, and turning one off skips it", () => {
 		const settings = mergeSettings({});
-		writeControl(settings, local, "skip", " typos, commas ,,");
+		expect(readControl(settings, local, "check:typos")).toBe(true);
+		writeControl(settings, local, "check:typos", false);
+		writeControl(settings, local, "check:commas", false);
+		writeControl(settings, local, "check:commas", false);
 		expect(settings.skip).toEqual(["typos", "commas"]);
-		expect(readControl(settings, local, "skip")).toBe("typos, commas");
+		expect(readControl(settings, local, "check:typos")).toBe(false);
+		writeControl(settings, local, "check:typos", true);
+		expect(settings.skip).toEqual(["commas"]);
+	});
+
+	it("names every check prosefix has but capitals, which has its own toggle", () => {
+		expect([...Object.keys(CHECK_LABELS), "capitals"].sort()).toEqual([...TIERS].sort());
+	});
+
+	it("reads a convention as the guide's rule until one is chosen, and back", () => {
+		const settings = mergeSettings({});
+		expect(readControl(settings, local, "convention:serial_comma")).toBe("");
+		writeControl(settings, local, "convention:serial_comma", "never");
+		expect(settings.conventions).toEqual({ serial_comma: "never" });
+		expect(runOptions(settings).conventions).toEqual({ serial_comma: "never" });
+		writeControl(settings, local, "convention:serial_comma", "");
+		expect(settings.conventions).toEqual({});
+	});
+
+	it("drops saved conventions prosefix doesn't know", () => {
+		expect(mergeSettings({ conventions: { serial_comma: "never", numbers: "roman", nope: "x" } }).conventions)
+			.toEqual({ serial_comma: "never" });
+	});
+
+	it("drops saved skip names prosefix doesn't know", () => {
+		expect(mergeSettings({ skip: ["typos", "nope", 3] }).skip).toEqual(["typos"]);
 	});
 
 	it("shows blank for no jobs or timeout", () => {
@@ -156,12 +185,6 @@ describe("controls", () => {
 		writeControl(settings, here, "extraEnv", "A=1");
 		expect(here.extraEnv).toBe("A=1");
 		expect(readControl(settings, here, "extraEnv")).toBe("A=1");
-	});
-
-	it("validates skip names against the tiers", () => {
-		expect(validateControl("skip", "typos, commas")).toBeUndefined();
-		expect(validateControl("skip", "")).toBeUndefined();
-		expect(validateControl("skip", "typos, nope")).toMatch(/nope/);
 	});
 
 	it("validates jobs and timeout", () => {

@@ -9,7 +9,7 @@ import { MACOS_ONLY } from "./platform";
 import { providerFor } from "./prosefix/providers";
 import type { SetupCheck } from "./setup-steps";
 import {
-	ENGLISH_LABELS, ENGLISH_NAME, MODEL_LABELS, readControl, STYLE_LABELS, validateControl, writeControl, type ControlKey,
+	CHECK_LABELS, CONVENTION_LABELS, ENGLISH_LABELS, ENGLISH_NAME, MODEL_LABELS, readControl, STYLE_LABELS, validateControl, writeControl, type ControlKey,
 } from "./settings";
 import { ModelModal } from "./ui/model-setup";
 import { checkSetup, renderStatus } from "./ui/setup";
@@ -58,9 +58,6 @@ const advanced: Section = () => ({
 	type: "group",
 	heading: "Advanced",
 	items: [
-		control("skip", "Skip checks", "Names of checks to leave out, separated by commas. Leave blank to run them all.", {
-			type: "text", placeholder: "typos, commas",
-		}),
 		control("jobs", "Files at once", "How many notes prosefix works on at the same time. Leave blank for its default.", {
 			type: "text", placeholder: "Default",
 		}),
@@ -77,6 +74,19 @@ const advanced: Section = () => ({
 			type: "textarea", rows: 4,
 		}),
 	],
+});
+
+const overrides: Section = () => ({
+	type: "group",
+	heading: "Style guide overrides",
+	items: Object.entries(CONVENTION_LABELS).map(([name, c]) =>
+		control(`convention:${name}`, c.name, c.desc, { type: "dropdown", options: c.options })),
+});
+
+const checks: Section = () => ({
+	type: "group",
+	heading: "Checks to include",
+	items: Object.entries(CHECK_LABELS).map(([tier, label]) => control(`check:${tier}`, label, "", { type: "toggle" })),
 });
 
 /** The current model, as "model with Provider", or the URL for an unknown provider. */
@@ -124,7 +134,7 @@ const status: Section = (tab) => {
 };
 
 /** In display order. */
-const SECTIONS: Section[] = [defaults, languageModel, status, advanced];
+const SECTIONS: Section[] = [defaults, overrides, languageModel, status, checks, advanced];
 
 export class ProsefixSettingTab extends PluginSettingTab {
 	/** True from a Change model click until its modal closes. */

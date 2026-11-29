@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runArgs, settingsArgs, TIERS, type RunOptions } from "../../src/prosefix/args";
 
-const defaults: RunOptions = { english: "detect", style: "", model: "auto", skip: [], keyboardCharacters: false, jobs: null, timeout: null };
+const defaults: RunOptions = { english: "detect", style: "", model: "auto", skip: [], keyboardCharacters: false, conventions: {}, jobs: null, timeout: null };
 
 describe("runArgs", () => {
 	it("passes only the paths for default options", () => {
@@ -9,9 +9,9 @@ describe("runArgs", () => {
 	});
 
 	it("maps every option to its flag", () => {
-		const opts: RunOptions = { english: "uk", style: "oxford", model: "none", skip: ["commas", "typos"], keyboardCharacters: true, jobs: 2, timeout: 30 };
+		const opts: RunOptions = { english: "uk", style: "oxford", model: "none", skip: ["commas", "typos"], keyboardCharacters: true, conventions: { serial_comma: "never", uk_endings: "ize" }, jobs: 2, timeout: 30 };
 		expect(runArgs(opts, { paths: ["/v/a.md"] })).toEqual([
-			"--json-lines", "--target", "uk", "--style", "oxford", "--skip", "commas,typos", "--characters", "keyboard",
+			"--json-lines", "--target", "uk", "--style", "oxford", "--skip", "commas,typos", "--characters", "keyboard", "--serial-comma", "never", "--uk-endings", "ize",
 			"--llm", "none", "--jobs", "2", "--timeout", "30", "/v/a.md",
 		]);
 	});
@@ -27,11 +27,11 @@ describe("runArgs", () => {
 	});
 
 	it("asks for settings with the flags that decide them, and no run's flags", () => {
-		const opts: RunOptions = { english: "uk", style: "", model: "none", skip: ["commas"], keyboardCharacters: false, jobs: 2, timeout: 30 };
+		const opts: RunOptions = { english: "uk", style: "", model: "none", skip: ["commas"], keyboardCharacters: false, conventions: {}, jobs: 2, timeout: 30 };
 		expect(settingsArgs(opts, ["/v/Drafts"])).toEqual(["--settings", "--json", "--target", "uk", "--skip", "commas", "/v/Drafts"]);
 	});
 
 	it("lists prosefix's tiers", () => {
-		expect(TIERS).toHaveLength(15);
+		expect(TIERS).toHaveLength(16);
 	});
 });
