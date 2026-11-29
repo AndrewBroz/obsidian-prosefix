@@ -26,7 +26,7 @@ The plugin works on macOS only for now. On other systems it loads, says so, and 
 
 If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
 
-The plugin needs prosefix 0.7.0 or newer. If yours is older, the panel shows the command that updates it.
+The plugin needs prosefix 0.8.0 or newer. If yours is older, the panel shows the command that updates it.
 
 ## Use
 

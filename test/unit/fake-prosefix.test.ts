@@ -59,7 +59,7 @@ function fileLines(stdout: string): FileLine[] {
 describe("fake prosefix", () => {
 	it("is executable", () => {
 		expect(statSync(FAKE).mode & 0o111).not.toBe(0);
-		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.7.0");
+		expect(run(["--version"]).stdout.trim()).toBe("prosefix 0.8.0");
 		expect(run(["--version"], { env: { FAKE_PROSEFIX_VERSION: "0.4.1" } }).stdout.trim()).toBe("prosefix 0.4.1");
 	});
 
@@ -91,7 +91,7 @@ describe("fake prosefix", () => {
 		const summary = out[out.length - 1] as SummaryLine;
 		expect(summary.type).toBe("summary");
 		expect(summary.schema).toBe(1);
-		expect(summary.prosefix).toBe("0.7.0");
+		expect(summary.prosefix).toBe("0.8.0");
 		expect(summary.endpoint).toEqual({ url: "http://localhost:11434/v1", model: "small-1", source: "fake", error: null });
 		expect(summary.skipped[0]).toEqual({ what: "languagetool", why: "not installed", fix: "brew install languagetool" });
 	});

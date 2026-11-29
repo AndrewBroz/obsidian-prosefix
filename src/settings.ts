@@ -112,8 +112,9 @@ export const CONVENTION_LABELS: Record<string, { name: string; desc: string; opt
 		options: { "": "The style guide's rule", words: "Spell out small numbers", numerals: "Leave numerals" },
 	},
 	uk_spelling: {
-		name: "UK spelling", desc: "Oxford spelling uses -ize where the ending is a Greek suffix, but keeps analyse and advertise.",
-		options: { "": "-ise: realise, analyse", oxford: "Oxford: realize, analyse" },
+		name: "UK spelling",
+		desc: "Oxford spelling uses -ize where the ending is a Greek suffix, but keeps analyse and advertise. The Oxford guide uses it; the others use -ise.",
+		options: { "": "The style guide's rule", ise: "-ise: realise, analyse", oxford: "Oxford: realize, analyse" },
 	},
 	voice: {
 		name: "Matters of taste", desc: "Commas and other choices a writer may make either way.",
