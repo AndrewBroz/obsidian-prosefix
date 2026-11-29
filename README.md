@@ -26,7 +26,7 @@ The plugin works on macOS only for now. On other systems it loads, says so, and 
 
 If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
 
-The plugin needs prosefix 0.5.0 or newer. If yours is older, the panel shows the command that updates it.
+The plugin needs prosefix 0.6.0 or newer. If yours is older, the panel shows the command that updates it.
 
 ## Use
 
@@ -104,7 +104,8 @@ itself, or the words right around it, the plugin leaves it and says so. The plug
 ## Settings
 
 - **Defaults:** which English variety to use (match the note, US or UK), the style guide, whether to use the language
-  model, whether to ask before each run, and whether to mark changes in notes.
+  model, whether to fix capital letters, whether to write quotes and apostrophes straight (for a theme or publishing
+  tool that curls them), whether to ask before each run, and whether to mark changes in notes.
 - **Language model:** the model prosefix uses now, and **Change model** to choose another one.
 - **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.
 - **Advanced:** checks to skip, how many notes to work on at once, how long to wait for the language model, where

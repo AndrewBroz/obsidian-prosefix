@@ -8,7 +8,7 @@ import { runArgs, type RunOptions } from "../../src/prosefix/args";
 
 const FAKE_DIR = resolve(__dirname, "../fixtures/fake-prosefix");
 const FAKE = join(FAKE_DIR, "prosefix");
-const opts: RunOptions = { english: "detect", style: "", model: "auto", skip: [], jobs: null, timeout: null };
+const opts: RunOptions = { english: "detect", style: "", model: "auto", skip: [], straightQuotes: false, jobs: null, timeout: null };
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "cli-test-"));

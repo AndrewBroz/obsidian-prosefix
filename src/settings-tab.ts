@@ -44,6 +44,9 @@ const defaults: Section = () => ({
 		control("capitals", "Fix capital letters", "Capitalize the first word of a sentence, and names such as Paris or June. When a word could be a name or an ordinary word, the language model decides, or prosefix asks you.", {
 			type: "toggle",
 		}),
+		control("straightQuotes", "Straight quotes", "Write quotes and apostrophes straight (\" and ') instead of curly. Turn this on if your theme or publishing tool curls them.", {
+			type: "toggle",
+		}),
 		control("showRunDialog", "Ask before each run", "Show the options before prosefix runs.", { type: "toggle" }),
 		control("showMarks", "Mark changes in notes", "Highlight the changes from a note's latest run in the note. Point at one to see what it was, or to undo it.", {
 			type: "toggle",

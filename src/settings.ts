@@ -14,6 +14,8 @@ export interface Settings {
 	/** Fix capital letters: sentence starts and names such as "paris". Off adds "capitals" to the tiers skipped. */
 	capitals: boolean;
 	skip: string[];
+	/** Write quotes and apostrophes straight, for notes whose theme or publishing tool curls them. */
+	straightQuotes: boolean;
 	jobs: number | null;
 	timeout: number | null;
 	/** Set when the user chose "Skip for now" at the model step of setup. */
@@ -22,7 +24,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
 	english: "detect", style: "", model: "auto", showRunDialog: true, showMarks: true, capitals: true, skip: [],
-	jobs: null, timeout: null,
+	straightQuotes: false, jobs: null, timeout: null,
 	modelSkipped: false,
 };
 
@@ -105,6 +107,7 @@ export function mergeSettings(saved: unknown): Settings {
 		showMarks: typeof s.showMarks === "boolean" ? s.showMarks : d.showMarks,
 		capitals: typeof s.capitals === "boolean" ? s.capitals : d.capitals,
 		skip: Array.isArray(s.skip) && s.skip.every((x) => typeof x === "string") ? [...s.skip] : [],
+		straightQuotes: typeof s.straightQuotes === "boolean" ? s.straightQuotes : d.straightQuotes,
 		jobs: positive(s.jobs) ? s.jobs : d.jobs,
 		timeout: positive(s.timeout) ? s.timeout : d.timeout,
 		modelSkipped: typeof s.modelSkipped === "boolean" ? s.modelSkipped : d.modelSkipped,
@@ -112,9 +115,9 @@ export function mergeSettings(saved: unknown): Settings {
 }
 
 export function runOptions(settings: Settings): RunOptions {
-	const { english, style, model, capitals, skip, jobs, timeout } = settings;
+	const { english, style, model, capitals, skip, straightQuotes, jobs, timeout } = settings;
 	const skipped = capitals || skip.includes("capitals") ? [...skip] : [...skip, "capitals"];
-	return { english, style, model, skip: skipped, jobs, timeout };
+	return { english, style, model, skip: skipped, straightQuotes, jobs, timeout };
 }
 
 /** "Don't show this again" in the run dialog: its choices become the defaults, and runs stop asking. */
