@@ -9,6 +9,7 @@ import {
 	ViewPlugin, WidgetType,
 } from "@codemirror/view";
 import type { AppliedChange, Flag } from "../runs/model";
+import { sameSpot, unpadded } from "../runs/places";
 import { alikeButton, changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
 import { tableMarkAt, tableMarks } from "./table-marks";
 
@@ -124,26 +125,6 @@ export function mapMarks<T extends { from: number; to: number }>(marks: T[], tr:
 		if (tr.newDoc.sliceString(from, to) !== tr.startState.doc.sliceString(m.from, m.to)) return [];
 		return [{ ...m, from, to }];
 	});
-}
-
-/** Padding: what Obsidian adds when it lines up a table's columns. */
-const PADDING = /[ \t-]/;
-
-function unpadded(text: string): string {
-	return text.replace(new RegExp(PADDING, "g"), "");
-}
-
-/**
- * Where `offset` in `before` is in `after`, which differs from it only in padding: past the same number of other
- * characters. A mark's start goes past the padding that follows, so it stays on its first word; its end stays right
- * after its last.
- */
-function sameSpot(before: string, after: string, offset: number, start: boolean): number {
-	let words = unpadded(before.slice(0, offset)).length;
-	let i = 0;
-	for (; i < after.length && words > 0; i++) if (!PADDING.test(after[i] ?? "")) words--;
-	if (start) while (i < after.length && PADDING.test(after[i] ?? "")) i++;
-	return i;
 }
 
 /** Whether two lists mark the same changes and flags in the same places and states. */
