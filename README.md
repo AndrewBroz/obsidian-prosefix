@@ -26,7 +26,7 @@ The plugin works on macOS only for now. On other systems it loads, says so, and 
 
 If you use [uv](https://docs.astral.sh/uv/), `uv tool install prosefix` works too.
 
-The plugin needs prosefix 0.6.0 or newer. If yours is older, the panel shows the command that updates it.
+The plugin needs prosefix 0.7.0 or newer. If yours is older, the panel shows the command that updates it.
 
 ## Use
 
@@ -38,8 +38,11 @@ Run prosefix in any of these ways:
 - the buttons at the top of the panel.
 
 Before each run, a dialog asks which English variety to use, the style guide, and whether to use the language model.
-Its **Automatic** style guide names the guide prosefix will use for those notes, such as "Automatic (Oxford)". Turn on
-"Don't show this again" to skip it: your choices become the defaults in Settings, where you can change them.
+**Match the note** names the variety prosefix finds in those notes, such as "Match the note (US)", and the
+**Automatic** style guide names the guide it will use, such as "Automatic (Chicago)". **More options**, closed at
+first, holds the rest for this run: capital letters, keyboard characters, the style guide overrides and the checks to
+include, with a link to all the settings. Turn on "Don't show this again" to skip the dialog: your choices become the
+defaults in Settings, where you can change them.
 
 After a run, the panel shows how many changes were applied and lists the open questions by note. Each card shows
 the sentence with the words in question marked. It also shows the language model's suggestion, if there is one.
@@ -62,6 +65,9 @@ In live preview and source mode, the changes from a note's latest run are marked
 where text was deleted. Point at a mark to see what the text was and why it changed. Click the mark to keep
 this open; a click elsewhere or Escape closes it. From there you can undo the change, hide its mark, or hide
 every mark in the note. An undone change keeps a faint mark, with Redo. A mark goes away when you edit its words.
+
+Marks show in tables too. Clicking a marked word in a table opens its popover instead of the cell's editor; click
+elsewhere in the cell to edit it. Obsidian lines up a table's columns when you edit a cell, and the marks stay.
 
 Flags have a dotted orange underline and a **?** after them, since nothing there was changed. Point at one to
 see what prosefix flagged, and dismiss it from there. prosefix names only a flag's line, so the whole line is
@@ -93,6 +99,9 @@ The plugin sets no hotkeys of its own. You can add some under **Settings → Hot
   changes stay. The change stays listed as undone, with **Redo** to make it again. prosefix remembers the undo, so
   later runs on the note leave that text as it is. If prosefix can't record the undo, Review all says it may make
   the change again.
+- **Undo all** next to a change undoes every change like it in the run: the same words changed the same way, such as
+  each "vs." the Guardian guide turned into "v". It shows how many there are ("Undo all 5"), and each is undone as
+  Undo would undo it alone. **Redo all** makes them again.
 
 Undo this note and Undo run reverse the whole run: they put the text back, and prosefix forgets the answers and undos
 you gave in that run. Answers from earlier runs stay.
@@ -104,11 +113,16 @@ itself, or the words right around it, the plugin leaves it and says so. The plug
 ## Settings
 
 - **Defaults:** which English variety to use (match the note, US or UK), the style guide, whether to use the language
-  model, whether to fix capital letters, whether to write quotes and apostrophes straight (for a theme or publishing
-  tool that curls them), whether to ask before each run, and whether to mark changes in notes.
+  model, whether to fix capital letters, whether to write keyboard characters, whether to ask before each run, and
+  whether to mark changes in notes. Keyboard characters writes quotes, apostrophes and dashes as typed (`"`, `'`,
+  `--` for an en dash and `---` for an em dash), for a theme or publishing tool that converts them.
+- **Style guide overrides:** the guide's rules you can change: the serial comma, commas and full stops at closing
+  quotes, numbers, -ise or -ize in UK English, and whether to apply matters of taste or ask about each. Each starts
+  at the style guide's rule. A note's front matter or a prosefix settings file can set them too.
 - **Language model:** the model prosefix uses now, and **Change model** to choose another one.
 - **Status:** whether prosefix and each of its tools is installed, with the command to install anything missing.
-- **Advanced:** checks to skip, how many notes to work on at once, how long to wait for the language model, where
+- **Checks to include:** one switch for each of prosefix's checks, all on at first. Turn one off to leave it out.
+- **Advanced:** how many notes to work on at once, how long to wait for the language model, where
   prosefix is, extra folders to search for it, and extra environment variables for prosefix. The last three stay
   on this device and don't sync.
 
