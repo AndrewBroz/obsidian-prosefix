@@ -44,7 +44,7 @@ const defaults: Section = () => ({
 		control("capitals", "Fix capital letters", "Capitalize the first word of a sentence, and names such as Paris or June. When a word could be a name or an ordinary word, the language model decides, or prosefix asks you.", {
 			type: "toggle",
 		}),
-		control("straightQuotes", "Straight quotes", "Write quotes and apostrophes straight (\" and ') instead of curly. Turn this on if your theme or publishing tool curls them.", {
+		control("keyboardCharacters", "Keyboard characters", "Write quotes, apostrophes and dashes as typed on a keyboard: \" and ' instead of curly quotes, -- for an en dash and --- for an em dash. Turn this on if your theme or publishing tool converts them.", {
 			type: "toggle",
 		}),
 		control("showRunDialog", "Ask before each run", "Show the options before prosefix runs.", { type: "toggle" }),

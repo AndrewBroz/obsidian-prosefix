@@ -8,7 +8,7 @@ import { runArgs, type RunOptions } from "../../src/prosefix/args";
 
 const FAKE_DIR = resolve(__dirname, "../fixtures/fake-prosefix");
 const FAKE = join(FAKE_DIR, "prosefix");
-const opts: RunOptions = { english: "detect", style: "", model: "auto", skip: [], straightQuotes: false, jobs: null, timeout: null };
+const opts: RunOptions = { english: "detect", style: "", model: "auto", skip: [], keyboardCharacters: false, jobs: null, timeout: null };
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "cli-test-"));
@@ -47,7 +47,7 @@ async function rejection(p: Promise<unknown>): Promise<ProsefixError> {
 
 describe("Prosefix", () => {
 	it("reads the version", async () => {
-		expect(await fake().pf.version()).toBe("0.5.0");
+		expect(await fake().pf.version()).toBe("0.7.0");
 	});
 
 	it("streams file lines and resolves the summary", async () => {

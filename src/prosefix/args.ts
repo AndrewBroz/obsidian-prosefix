@@ -13,8 +13,11 @@ export interface RunOptions {
 	style: StyleGuide;
 	model: ModelUse;
 	skip: string[];
-	/** Write quotes and apostrophes straight (prosefix 0.6.0). False passes no flag, so a note or settings file decides. */
-	straightQuotes: boolean;
+	/**
+	 * Write quotes, apostrophes and dashes as typed on a keyboard (prosefix 0.7.0). False passes no flag, so a note or
+	 * settings file decides.
+	 */
+	keyboardCharacters: boolean;
 	jobs: number | null;
 	timeout: number | null;
 }
@@ -41,13 +44,13 @@ export function runArgs(
 	return args;
 }
 
-/** The flags that decide a note's settings: the English variety, the style guide, the tiers skipped and the quote marks. */
+/** The flags that decide a note's settings: the English variety, the style guide, the tiers skipped and the characters. */
 function choiceArgs(opts: RunOptions): string[] {
 	const args: string[] = [];
 	if (opts.english !== "detect") args.push("--target", opts.english);
 	if (opts.style) args.push("--style", opts.style);
 	if (opts.skip.length > 0) args.push("--skip", opts.skip.join(","));
-	if (opts.straightQuotes) args.push("--quote-marks", "straight");
+	if (opts.keyboardCharacters) args.push("--characters", "keyboard");
 	return args;
 }
 

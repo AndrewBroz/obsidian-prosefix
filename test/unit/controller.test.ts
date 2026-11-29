@@ -16,7 +16,7 @@ import { MemoryAdapter } from "./memory-adapter";
 
 const FAKE_DIR = resolve(__dirname, "../fixtures/fake-prosefix");
 const FAKE = join(FAKE_DIR, "prosefix");
-const opts: RunOptions = { english: "detect", style: "", model: "auto", skip: [], straightQuotes: false, jobs: null, timeout: null };
+const opts: RunOptions = { english: "detect", style: "", model: "auto", skip: [], keyboardCharacters: false, jobs: null, timeout: null };
 const NAMES = ["broken", "essay", "notes", "off"];
 const ESSAY = "Drafts/essay.md";
 const NOTES = "Drafts/notes.md";

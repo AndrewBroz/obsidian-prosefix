@@ -6,7 +6,7 @@
 // questions get no suggestion, and the run reports it), _REFUSE_KEEPS (set to refuse keeps and forgets, as prosefix
 // does when it can't check a keep's text), _IGNORE_KEYS (comma-separated question keys whose answers are dropped)
 // and _DECIDED_BY (the decided_by of the decisions' change; "user" by default).
-// It writes prosefix 0.6.0's shapes: questions' messages built from the words, reasons saying why no model answered,
+// It writes prosefix 0.7.0's shapes: questions' messages built from the words, reasons saying why no model answered,
 // the summary's endpoint.error, --decide's keys, and settings with guide and style_source. --settings resolves each
 // note's target from --target, else front matter "lang: en-GB" or "lang: en-US", else "us"; and its style from
 // --style, else a "style:" line in the front matter.
@@ -20,7 +20,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.6.0";
+const VERSION = process.env.FAKE_PROSEFIX_VERSION || "0.7.0";
 const MODEL_ERROR = process.env.FAKE_PROSEFIX_MODEL_ERROR || "";
 // Answers to these question keys are dropped: their questions stay open, as prosefix does with an answer it can't place.
 const IGNORE_KEYS = new Set((process.env.FAKE_PROSEFIX_IGNORE_KEYS || "").split(",").filter(Boolean));
@@ -42,7 +42,7 @@ const SETTINGS = {
 const DEFAULT_FOR = { us: "chicago", uk: "oxford" };
 const FLAGS_WITH_VALUE = new Set([
 	"--llm", "--url", "--model", "--stdin-filename", "--target", "--style", "--skip", "--only", "--jobs", "--timeout",
-	"--quote-marks",
+	"--quote-marks", "--characters",
 ]);
 
 mkdirSync(STATE, { recursive: true });

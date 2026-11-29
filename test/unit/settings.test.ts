@@ -85,7 +85,7 @@ describe("mergeSettings", () => {
 	it("keeps valid saved values", () => {
 		const saved: Settings = {
 			english: "us", style: "ap", model: "cached", showRunDialog: false, showMarks: false, capitals: false,
-			skip: ["typos"], straightQuotes: true, jobs: 4, timeout: 30, modelSkipped: true,
+			skip: ["typos"], keyboardCharacters: true, jobs: 4, timeout: 30, modelSkipped: true,
 		};
 		expect(mergeSettings(saved)).toEqual(saved);
 	});

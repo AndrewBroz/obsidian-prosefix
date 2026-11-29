@@ -20,7 +20,7 @@ function makeRun(id: string, state: Run["state"] = "done"): Run {
 		scope: "Drafts",
 		isFolder: true,
 		started: 1,
-		options: { english: "detect", style: "", model: "auto", skip: [], straightQuotes: false, jobs: null, timeout: null },
+		options: { english: "detect", style: "", model: "auto", skip: [], keyboardCharacters: false, jobs: null, timeout: null },
 		state,
 		total: 1,
 		done: 1,
