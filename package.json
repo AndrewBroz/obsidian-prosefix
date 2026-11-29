@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-prosefix",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"description": "Fix spelling, style, typos and punctuation in notes with prosefix, and settle the questions it can't decide in a side panel.",
 	"main": "main.js",
 	"type": "module",
