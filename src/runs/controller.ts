@@ -1,6 +1,7 @@
 // Runs prosefix on notes and applies what it returns. It writes each note after a hash check, keeps snapshots for
 // undo, sends answers to `--decide` in batches and re-runs the note from the cache. The panel reads `runs` and
 // listens for "change".
+import { dictionaryWord } from "../accepted-words";
 import { runArgs, settingsArgs, type RunOptions } from "../prosefix/args";
 import { PLAIN_MESSAGES, ProsefixError, type Prosefix } from "../prosefix/cli";
 import { isQuestion, KEEP, type Choice, type FileLine, type Forget, type ReviewItem, type SettingsReport } from "../prosefix/contract";
@@ -664,6 +665,45 @@ export class RunController {
 		note.dismissed.push(index);
 		this.saveSoon(run);
 		this.emit();
+	}
+
+	/**
+	 * Settles everything about `word` once it is in the dictionary. Spelling changes from it are undone in each note's
+	 * newest run, the only run whose changes are still in the note. Its spelling flags are dismissed and its spelling
+	 * questions answered Keep, in every run. Later runs don't raise them, since prosefix reads the same list. Returns
+	 * what happened to each change.
+	 */
+	async settleWord(word: string): Promise<ChangeUndo[]> {
+		const undo: Array<{ runId: string; path: string; change: AppliedChange }> = [];
+		const seen = new Set<string>();
+		for (const run of this.runs) {
+			for (const note of run.notes) {
+				if (seen.has(note.path)) continue;
+				seen.add(note.path);
+				for (const change of note.changes) {
+					if (!change.undone && dictionaryWord(change, change.before) === word) undo.push({ runId: run.id, path: note.path, change });
+				}
+			}
+		}
+		for (const run of this.runs) {
+			let dismissed = false;
+			for (const note of run.notes) {
+				note.notes.forEach((flag, index) => {
+					if (note.dismissed.includes(index) || dictionaryWord(flag, flag.quote) !== word) return;
+					note.dismissed.push(index);
+					dismissed = true;
+				});
+				for (const q of [...note.questions]) {
+					const words = q.start !== undefined && q.end !== undefined ? note.text.slice(q.start, q.end) : undefined;
+					if (q.key && dictionaryWord(q, words) === word) this.answer(run.id, { note: note.path, key: q.key, choice: KEEP });
+				}
+			}
+			if (dismissed) this.saveSoon(run);
+		}
+		this.emit();
+		const results: ChangeUndo[] = [];
+		for (const { runId, path, change } of undo) results.push(await this.undoChange(runId, path, change));
+		return results;
 	}
 
 	/** Sends pending batches now and waits until no re-run is in flight. For tests. */

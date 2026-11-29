@@ -1,0 +1,31 @@
+{
+  "original": "| Tool | Note |\n| --- | --- |\n| Neovim | from the Obsidan forum |\n",
+  "output": "| Tool | Note |\n| --- | --- |\n| Nevin | from the Obsidan forum |\n",
+  "changes": [
+    {
+      "id": "p1",
+      "pass": "proofix",
+      "check": "MORFOLOGIK_RULE_EN_US",
+      "start": 32,
+      "end": 38,
+      "line": 3,
+      "before": "Neovim",
+      "after": "Nevin",
+      "reason": "Possible spelling mistake found.",
+      "decided_by": "rule",
+      "confidence": 1,
+      "depends_on": []
+    }
+  ],
+  "review": [
+    {
+      "pass": "proofix",
+      "line": 3,
+      "kind": "alert",
+      "check": "MORFOLOGIK_RULE_EN_US",
+      "message": "Possible spelling mistake found.",
+      "start": 49,
+      "end": 56
+    }
+  ]
+}

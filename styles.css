@@ -543,6 +543,20 @@ button.prosefix-quiet.mod-suggested:focus-visible {
 	flex: none;
 }
 
+/* Buttons sit at the top of the row, beside the first line of its text. An icon has no baseline to align by. */
+.prosefix-notes-row > button {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	height: var(--line-height-tight, 1.3em);
+	box-sizing: content-box;
+}
+
+.prosefix-notes-row > button.prosefix-add-word svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+
 .prosefix-notes-text {
 	flex: 1;
 	min-width: 0;

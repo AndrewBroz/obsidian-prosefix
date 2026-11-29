@@ -1,16 +1,17 @@
 // Marks the changes and flags of a note's newest run in its editor, in live preview and source mode. Hovering a
 // change's mark shows what the text was and why it changed, with buttons to undo the change or hide marks. A flag's
 // mark looks different, since nothing there was changed: hovering it shows what prosefix flagged, with a button to
-// dismiss it. A click on a mark keeps its popover open until a click elsewhere or Escape. The marks follow edits, and
+// dismiss it. A spelling change or flag also offers to add the word to the dictionary. A click on a mark keeps its popover open until a click elsewhere or Escape. The marks follow edits, and
 // a mark goes away when the user edits its text. Reading view has no marks.
 import { StateEffect, StateField, Transaction, type Extension } from "@codemirror/state";
 import {
 	closeHoverTooltips, Decoration, type DecorationSet, EditorView, hoverTooltip, showTooltip, type Tooltip,
 	ViewPlugin, WidgetType,
 } from "@codemirror/view";
+import { dictionaryWord } from "../accepted-words";
 import type { AppliedChange, Flag } from "../runs/model";
 import { sameSpot, unpadded } from "../runs/places";
-import { alikeButton, changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
+import { ADD_WORD, alikeButton, changeText, FLAG_HINT, FLAG_TAG, HIDE_NOTE_MARKS } from "./labels";
 import { tableMarkAt, tableMarks } from "./table-marks";
 
 /** A change to mark, from `from` to `to` in the editor. A deletion has `from` equal to `to`. */
@@ -47,6 +48,8 @@ export interface MarkActions {
 	/** Undoes, or redoes, every change alike to the mark's. */
 	flipAlike(mark: ChangeMark): void;
 	dismiss(mark: FlagMark): void;
+	/** Adds a word to the vault's dictionary: a spelling flag's, or the word a spelling change replaced, which it undoes. */
+	addWord(word: string): void;
 	hide(mark: Mark): void;
 	hideAll(mark: Mark): void;
 }
@@ -164,6 +167,8 @@ function tooltipDom(mark: Mark, actions: MarkActions): HTMLElement {
 		what.appendText(mark.flag.message);
 		dom.createDiv({ cls: "prosefix-faint", text: FLAG_HINT });
 		const row = buttons();
+		const word = dictionaryWord(mark.flag, mark.flag.quote);
+		if (word !== null) button(row, ADD_WORD, () => actions.addWord(word));
 		button(row, "Dismiss", () => actions.dismiss(mark));
 		button(row, "Hide", () => actions.hide(mark));
 		button(row, HIDE_NOTE_MARKS, () => actions.hideAll(mark));
@@ -180,6 +185,8 @@ function tooltipDom(mark: Mark, actions: MarkActions): HTMLElement {
 	const row = buttons();
 	if (mark.change.undone) button(row, "Redo", () => actions.redo(mark));
 	else button(row, "Undo", () => actions.undo(mark));
+	const word = dictionaryWord(mark.change, mark.change.before);
+	if (word !== null) button(row, ADD_WORD, () => actions.addWord(word));
 	const alike = actions.alike(mark);
 	if (alike > 1) button(row, alikeButton(mark.change, alike), () => actions.flipAlike(mark));
 	button(row, "Hide", () => actions.hide(mark));

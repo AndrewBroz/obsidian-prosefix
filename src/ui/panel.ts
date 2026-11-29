@@ -1,6 +1,7 @@
 // The side panel. It shows the guided setup until prosefix is ready, then each run: what it changed, and its open
 // questions as cards to answer by mouse or keyboard.
-import { ItemView, MarkdownView, Notice, type WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
+import { dictionaryWord } from "../accepted-words";
 import type ProsefixPlugin from "../main";
 import { MACOS_ONLY } from "../platform";
 import type { ProsefixErrorKind } from "../prosefix/cli";
@@ -354,6 +355,7 @@ export class ProsefixView extends ItemView {
 			renderCard(group, note, item, { id }, {
 				pick: (choice) => this.answer(id, choice),
 				edit: () => this.edit(id),
+				addWord: (word) => void this.plugin.addToDictionary(word),
 				open: () => {
 					this.setCurrent(id, false);
 					const { start, end } = item;
@@ -388,6 +390,17 @@ export class ProsefixView extends ItemView {
 				event.preventDefault();
 				show();
 			});
+			const word = dictionaryWord(item, item.quote);
+			if (word !== null) {
+				const add = row.createEl("button", {
+					cls: "prosefix-quiet prosefix-add-word", attr: { "aria-label": `Add \u201c${word}\u201d to the dictionary` },
+				});
+				setIcon(add, "book-plus");
+				add.addEventListener("click", (event) => {
+					event.stopPropagation();
+					void this.plugin.addToDictionary(word);
+				});
+			}
 			row.createEl("button", { cls: "prosefix-quiet prosefix-dismiss", text: "×", attr: { "aria-label": "Dismiss" } })
 				.addEventListener("click", (event) => {
 					event.stopPropagation();
