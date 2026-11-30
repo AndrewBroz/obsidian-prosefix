@@ -50,6 +50,8 @@ the sentence with the words in question marked. It also shows the language model
 - Click an option to choose it, **Keep** to leave the words as they are, or **Edit…** to write your own words.
 - Click a card to open the note with the words highlighted.
 - **Review all** lists every change the run applied. Click a change to open the note with it highlighted.
+- **Changes**, under each note the run changed, lists that note's changes in the panel. It opens by itself when
+  you open the note.
 - **Accept all without reviewing (may contain errors)** takes the language model's suggestion for every open
   question. Questions without a suggestion stay open. It is also a command.
 
@@ -116,7 +118,7 @@ The plugin sets no hotkeys of its own. You can add some under **Settings → Hot
 - **Undo run** puts back every note the run changed.
 - **Undo this note** puts back one note. It is next to each note in Review all, and next to each note the panel
   lists for a folder run.
-- **Undo** next to a change in Review all, or on its mark in the note, undoes that change alone. The note's other
+- **Undo** next to a change in Review all or a note's Changes, or on its mark in the note, undoes that change alone. The note's other
   changes stay. The change stays listed as undone, with **Redo** to make it again. prosefix remembers the undo, so
   later runs on the note leave that text as it is. If prosefix can't record the undo, Review all says it may make
   the change again.
