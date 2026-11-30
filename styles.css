@@ -524,12 +524,15 @@ button.prosefix-quiet.mod-suggested:focus-visible {
 }
 
 /* Notes: review items without options, folded under the note. */
-.prosefix-notes {
+/* A note's flags, and its changes, folded under it. */
+.prosefix-notes,
+.prosefix-note-changes {
 	padding: var(--size-2-3) var(--size-4-3) 0;
 	font-size: var(--font-ui-small);
 }
 
-.prosefix-notes summary {
+.prosefix-notes summary,
+.prosefix-note-changes summary {
 	color: var(--text-muted);
 	cursor: var(--cursor);
 }

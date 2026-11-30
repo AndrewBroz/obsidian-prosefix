@@ -92,6 +92,9 @@ export const SHOW_NOTE_MARKS = "Show marks in this note";
  * named for that, beside "questions" and "changes".
  */
 export const FLAGS_TITLE = "Flagged, not changed";
+
+/** A note's applied changes in the panel. */
+export const CHANGES_TITLE = "Changes";
 export const FLAG_TAG = "Flagged";
 export const FLAGS_HINT = "prosefix noticed these but changed nothing. There is no fix to accept: edit the note yourself if you agree, or dismiss them.";
 /** Adds a spelling item's word to the vault's accept file: on a flag's popover, a flag's row and a question's card. */

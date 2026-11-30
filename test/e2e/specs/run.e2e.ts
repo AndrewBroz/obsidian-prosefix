@@ -198,7 +198,8 @@ describe("Runs", function() {
 		await input.setValue("Drafts");
 		await expect(browser.$(".prompt .suggestion-item.is-selected")).toHaveText("Drafts");
 		await browser.keys("Enter");
-		await browser.$(`${NEWEST} .prosefix-applied`).waitForExist();
+		// A folder run can take longer than the default wait on a cold start.
+		await browser.$(`${NEWEST} .prosefix-applied`).waitForExist({ timeout: 20_000 });
 
 		await expect(browser.$(`${NEWEST} .prosefix-run-title`)).toHaveText("Drafts/, 4 notes");
 		await summarySays("✓ 3 changes applied");
@@ -212,6 +213,26 @@ describe("Runs", function() {
 		);
 		expect(await noteText("Drafts/essay.md")).toBe(ESSAY.output);
 		expect(await noteText("Drafts/notes.md")).toBe(NOTES.output);
+	});
+
+	it("lists each note's changes, opens them for the note in the editor, and undoes one there", async function() {
+		await runCommand("fix-folder");
+		await browser.$(".prompt .prompt-input").setValue("Drafts");
+		await expect(browser.$(".prompt .suggestion-item.is-selected")).toHaveText("Drafts");
+		await browser.keys("Enter");
+		// A folder run can take longer than the default wait on a cold start.
+		await browser.$(`${NEWEST} .prosefix-applied`).waitForExist({ timeout: 20_000 });
+
+		const changes = browser.$(`${NEWEST} [data-note="Drafts/essay.md"] details.prosefix-note-changes`);
+		await expect(changes).toExist();
+		expect(await changes.getAttribute("open")).toBeNull();
+		await openNote("Drafts/essay.md");
+		await browser.waitUntil(async () => (await changes.getAttribute("open")) !== null);
+		const before = await noteText("Drafts/essay.md");
+		await changes.$("li:first-child").$("button=Undo").click();
+		await browser.waitUntil(async () => (await noteText("Drafts/essay.md")) !== before);
+		await expect(changes.$("li:first-child").$("button=Redo")).toExist();
+		await expect(changes.$("summary")).toHaveText(expect.stringContaining("1 undone"));
 	});
 
 	it("answering with a number key rewrites the note", async function() {
