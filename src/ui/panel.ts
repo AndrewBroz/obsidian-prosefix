@@ -8,7 +8,8 @@ import type { ProsefixErrorKind } from "../prosefix/cli";
 import { KEEP, type Choice, type ReviewItem } from "../prosefix/contract";
 import { appliedCount, lazyTarget, modelFailure, openQuestions, undoneCount, type AppliedChange, type Flag, type NoteState, type Run } from "../runs/model";
 import { MAX_KEYED, NO_ANSWER_REASONS, renderCard } from "./card";
-import { appliedSummary, changeText, count, doneLine, FLAGS_HINT, FLAGS_TITLE, HIDE_NOTE_MARKS, NOT_FORGOTTEN, noteLabel, scopeLabel, SHOW_NOTE_MARKS, UNDONE } from "./labels";
+import { renderChanges } from "./change-list";
+import { appliedSummary, CHANGES_TITLE, changeText, count, doneLine, FLAGS_HINT, FLAGS_TITLE, HIDE_NOTE_MARKS, NOT_FORGOTTEN, noteLabel, scopeLabel, SHOW_NOTE_MARKS, UNDONE } from "./labels";
 import { plainReason } from "../plain-reasons";
 import { renderDetails, renderError } from "./errors";
 import { editorView, highlightRange } from "./highlight";
@@ -50,6 +51,11 @@ function canUndoNote(note: NoteState): boolean {
 	return note.hasSnapshot && note.written !== null;
 }
 
+/** The fold key of a note's Changes in a run. */
+function changesFold(run: Run, path: string): string {
+	return `changes:${run.id}|${path}`;
+}
+
 export class ProsefixView extends ItemView {
 	private wizard: SetupWizard | null = null;
 	private showingRuns = false;
@@ -65,6 +71,8 @@ export class ProsefixView extends ItemView {
 	private fadeTimer: number | null = null;
 	/** Whether each fold the user touched is open, by id, so a re-render keeps it. */
 	private folds = new Map<string, boolean>();
+	/** What the last click on a change's buttons in a note's Changes said (change-list.ts). */
+	private said = new Map<AppliedChange, string>();
 	/** True while an undo runs, with its conflict dialog. */
 	private undoing = false;
 	/** Failed runs already looked at, so one failure brings setup back only once. */
@@ -91,6 +99,9 @@ export class ProsefixView extends ItemView {
 		this.contentEl.tabIndex = 0;
 		this.registerDomEvent(this.contentEl, "keydown", (event) => this.onKey(event));
 		this.register(this.plugin.controller.on("change", () => this.schedule()));
+		this.registerEvent(this.app.workspace.on("file-open", (file) => {
+			if (file) this.follow(file.path);
+		}));
 		if (this.plugin.supported) void this.showSetup();
 		else this.contentEl.createEl("p", { cls: "prosefix-faint", text: MACOS_ONLY });
 		return Promise.resolve();
@@ -213,6 +224,21 @@ export class ProsefixView extends ItemView {
 	}
 
 	/** A fold that remembers being opened or closed. */
+	/**
+	 * Opens the Changes of a note just opened in the editor, in the newest run that changed it, and scrolls the note
+	 * into view in the panel.
+	 */
+	private follow(path: string): void {
+		const run = this.plugin.controller.runs.find((r) => r.notes.some((n) => n.path === path && n.changes.length > 0));
+		if (!run || !this.showingRuns) return;
+		const id = changesFold(run, path);
+		if (this.folds.get(id) === true) return;
+		this.folds.set(id, true);
+		this.render();
+		const group = this.contentEl.querySelector(`[data-run="${CSS.escape(run.id)}"] [data-note="${CSS.escape(path)}"]`);
+		group?.scrollIntoView({ block: "nearest" });
+	}
+
 	private fold(parent: HTMLElement, id: string, cls: string, openByDefault: boolean): HTMLDetailsElement {
 		const details = parent.createEl("details", { cls });
 		details.open = this.folds.get(id) ?? openByDefault;
@@ -238,9 +264,9 @@ export class ProsefixView extends ItemView {
 		if (isNewest) el.createDiv({ cls: "prosefix-run-title", text: scopeLabel(run, this.app.vault.getName()) });
 		this.renderStatus(el, run, isNewest);
 
-		const shown = run.notes.filter((n) =>
-			n.questions.length > 0 || NOTE_STATUS[n.status] || n.notes.some((_, i) => !n.dismissed.includes(i)),
-		);
+		// Every note the run did something to: changed, asked about, flagged, or failed.
+		const shown = run.notes.filter((n) => n.changes.length > 0 || n.questions.length > 0 || NOTE_STATUS[n.status]
+			|| n.notes.some((_, i) => !n.dismissed.includes(i)));
 		for (const note of shown) this.renderNote(el, run, note);
 
 		if (run.state === "done" && openQuestions(run).length === 0) {
@@ -366,6 +392,24 @@ export class ProsefixView extends ItemView {
 					} : undefined;
 					void this.openNote(note.path, span);
 				},
+			});
+		}
+
+		if (note.changes.length > 0) {
+			// Closed at first, as Review all lists them too; open for the note open in the editor.
+			const changes = this.fold(group, changesFold(run, note.path), "prosefix-note-changes", false);
+			const undone = note.changes.filter((c) => c.undone).length;
+			const applied = note.changes.length - undone;
+			const counts = [applied > 0 ? applied.toLocaleString() : "", undone > 0 ? `${undone.toLocaleString()} undone` : ""];
+			changes.createEl("summary", { text: `${CHANGES_TITLE} (${counts.filter(Boolean).join(", ")})` });
+			renderChanges(changes, run, note, {
+				flip: (change) => change.undone
+					? this.plugin.controller.redoChange(run.id, note.path, change)
+					: this.plugin.controller.undoChange(run.id, note.path, change),
+				flipAlike: (change) => this.plugin.controller.flipAlike(run.id, change),
+				show: (change) => void this.showChange(run, note.path, change),
+				said: this.said,
+				redraw: () => this.schedule(),
 			});
 		}
 
